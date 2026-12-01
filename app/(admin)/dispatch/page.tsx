@@ -10,7 +10,7 @@ import {
 } from "@/lib/dispatch/queries";
 import { listBlocks } from "@/lib/availability/blocks";
 import { yardToday } from "@/lib/time/yard";
-import { fmtTimeOfDay } from "../schedule/_components/BlocksPanel";
+import { fmtTimeOfDay } from "@/lib/availability/block-time";
 import {
   JobCard,
   AssignmentPanel,
