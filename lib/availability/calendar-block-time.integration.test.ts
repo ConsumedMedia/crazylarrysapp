@@ -115,9 +115,7 @@ describe.skipIf(!RUN)(
       // the row round-trips with the exact fields + format those UIs use.
       expect(row!.start_time).toBe("08:00:00");
       expect(row!.end_time).toBe("10:00:00");
-      const { fmtTimeOfDay } = await import(
-        "@/app/(admin)/schedule/_components/BlocksPanel"
-      );
+      const { fmtTimeOfDay } = await import("@/lib/availability/block-time");
       expect(`${fmtTimeOfDay(row!.start_time!)}–${fmtTimeOfDay(row!.end_time!)}`).toBe(
         "8:00 AM–10:00 AM",
       );

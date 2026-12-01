@@ -3,6 +3,7 @@
 import { useFormState, useFormStatus } from "react-dom";
 import { DUMPSTER_SIZES } from "@/lib/dumpsters/state-machine";
 import type { CalendarBlock } from "@/lib/availability/blocks";
+import { fmtTimeOfDay } from "@/lib/availability/block-time";
 import {
   createBlockAction,
   deleteBlockAction,
@@ -18,15 +19,6 @@ function fmt(d: string) {
     year: "numeric",
     timeZone: "UTC",
   });
-}
-
-/** "08:00:00" -> "8:00 AM" */
-export function fmtTimeOfDay(t: string): string {
-  const [hStr, mStr] = t.split(":");
-  const h = Number(hStr);
-  const period = h >= 12 ? "PM" : "AM";
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${mStr} ${period}`;
 }
 
 function Submit({ label }: { label: string }) {
@@ -139,7 +131,7 @@ export function BlocksPanel({ blocks }: { blocks: CalendarBlock[] }) {
         {blocks.map((b) => (
           <li
             key={b.id}
-            className="flex items-center gap-3 border-b border-line px-4 py-3 text-[13px] last:border-b-0"
+            className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-3 text-[13px] last:border-b-0"
           >
             <span className="cl-nums flex-none font-extrabold">
               {fmt(b.start_date)}
