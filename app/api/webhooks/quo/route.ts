@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readQuoWebhookConfig } from "@/lib/call-log/config";
 import { handleQuoWebhook } from "@/lib/call-log/quo-webhook";
+import { recordWebhookHeard } from "@/lib/call-log/sync-status";
 import { createServiceClient } from "@/lib/supabase/service";
 
 export const runtime = "nodejs";
@@ -13,6 +14,9 @@ export const dynamic = "force-dynamic";
  *
  * Off unless CL_QUO_WEBHOOK_ENABLED=1, and then refuses everything until both
  * QUO_WEBHOOK_KEY (whsec_...) and QUO_ORG_ID are set.
+ *
+ * A stored call event also stamps quo_sync_status.last_webhook_at (the "last
+ * call event" on /call-log). That write never changes the answer to Quo.
  *
  *   POST /api/webhooks/quo   webhook-id / webhook-timestamp / webhook-signature
  */
@@ -42,6 +46,15 @@ export async function POST(request: NextRequest) {
       },
     },
   );
+
+  if (result.log.outcome === "stored") {
+    try {
+      const service = createServiceClient();
+      if (!(await recordWebhookHeard((name, args) => service.rpc(name, args)))) console.error("quo-webhook status write failed");
+    } catch {
+      console.error("quo-webhook status write failed");
+    }
+  }
 
   const { outcome, ...ids } = result.log;
   const line = `quo-webhook ${outcome} ${JSON.stringify(ids)}`;
