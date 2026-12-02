@@ -12,14 +12,17 @@ import { isFinalCall, mapRestCall, mapRestTranscript, type QuoRestCall, type Quo
 import { yardToday } from "@/lib/time/yard";
 
 /**
- * Daily Quo backfill (stage 2). Off unless CL_QUO_BACKFILL_ENABLED is exactly
- * "1"; needs QUO_API_KEY. Reads recent calls on the yard line from Quo's REST
- * API and fills in what the webhook missed. Read-only towards Quo.
+ * Quo backfill (stage 2), every 10 minutes from /api/cron/quo-backfill. Off
+ * unless CL_QUO_BACKFILL_ENABLED is exactly "1"; needs QUO_API_KEY. Reads
+ * recent calls on the yard line from Quo's REST API and fills in what the
+ * webhook missed. Read-only towards Quo. The manual catch-up
+ * (scripts/quo-backfill-catchup.ts) runs the same backfillOnce with a longer
+ * lookback.
  *
- * Window: from the later of (now − 3 days) and (now − (retention − 1) days),
- * so it never reaches a call the purge may already have emptied, to now − 30
- * minutes, so Quo has finished processing. Calls whose status isn't final are
- * skipped.
+ * Window: from the later of (now − lookback, 3 days unless given) and
+ * (now − (retention − 1) days), so it never reaches a call the purge may
+ * already have emptied, to now − 10 minutes, so Quo has finished processing.
+ * Calls whose status isn't final are skipped.
  *
  * Per page of calls (GET /calls, newest first, 50 at a time, following
  * nextCursor): one select reads the existing rows. A call is written only when
@@ -147,8 +150,11 @@ const emptyResult = (enabled: boolean): BackfillResult => ({
   requests: 0,
 });
 
-export function backfillWindow(nowMs: number): { from: string; to: string } {
-  const from = Math.max(nowMs - QUO_BACKFILL_LOOKBACK_DAYS * DAY_MS, nowMs - (TRANSCRIPT_RETENTION_DAYS - 1) * DAY_MS);
+export function backfillWindow(
+  nowMs: number,
+  lookbackDays: number = QUO_BACKFILL_LOOKBACK_DAYS,
+): { from: string; to: string } {
+  const from = Math.max(nowMs - lookbackDays * DAY_MS, nowMs - (TRANSCRIPT_RETENTION_DAYS - 1) * DAY_MS);
   const to = nowMs - QUO_BACKFILL_SETTLE_MINUTES * 60_000;
   return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
 }
@@ -207,12 +213,17 @@ class CapReached extends Error {
   }
 }
 
+export interface BackfillOptions {
+  /** Days to look back; the cron leaves it unset (3). Only the manual catch-up passes it. */
+  lookbackDays?: number;
+}
+
 /** One backfill run with the given dependencies. Never throws. */
-export async function backfillOnce(deps: BackfillDeps): Promise<BackfillResult> {
+export async function backfillOnce(deps: BackfillDeps, opts: BackfillOptions = {}): Promise<BackfillResult> {
   const out = emptyResult(true);
   const started = deps.now();
   out.run_id = `backfill:${yardToday(new Date(started))}`;
-  out.window = backfillWindow(started);
+  out.window = backfillWindow(started, opts.lookbackDays);
   const timeLeft = () => {
     if (deps.now() - started >= BACKFILL_MAX_MS) throw new CapReached("time_cap");
   };

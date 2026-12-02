@@ -19,21 +19,14 @@ import {
 import { quickBooksConfigured, missingQuickBooksEnv } from "@/lib/quickbooks/config";
 import { runTranscriptPurge, type PurgeResult } from "@/lib/call-log/purge";
 import { runSmsReviewPurge, type SmsPurgeResult } from "@/lib/sms-inbound/reviews";
-import {
-  runBackfill,
-  existingRowsFrom,
-  BackfillDbError,
-  BACKFILL_MAX_REQUESTS,
-  EXISTING_ROW_COLUMNS,
-  type BackfillResult,
-} from "@/lib/call-log/backfill";
-import { createQuoClient } from "@/lib/call-log/quo-api";
+import { runBackfill, type BackfillResult } from "@/lib/call-log/backfill";
+import { serviceBackfillDeps } from "@/lib/call-log/backfill-service";
 
 /**
  * The actual work behind each /api/cron/* route, pulled into plain functions
- * so /api/cron/daily can call all four in sequence (one Vercel Cron job,
- * Hobby-plan legal) while the individual routes stay callable on their own
- * for manual testing. Each function returns a JSON-serializable summary and
+ * so /api/cron/daily can call the daily ones in sequence while the individual
+ * routes stay callable on their own for manual testing. The Quo backfill has
+ * its own 10-minute route (/api/cron/quo-backfill). Each function returns a JSON-serializable summary and
  * does not throw for expected/skip conditions — only for genuine failures,
  * which the caller (a route handler, or /api/cron/daily's try/catch) turns
  * into an error entry rather than a crashed request.
@@ -418,29 +411,10 @@ export async function runSmsReviewTextPurge(): Promise<SmsPurgeResult> {
 //
 // Off unless CL_QUO_BACKFILL_ENABLED=1 (lib/call-log/backfill.ts). Reads recent
 // yard-line calls from Quo (read-only) and fills what the webhook missed, one
-// ingest_quo_call_event(..., 'backfill') per call. Never throws; the result
+// ingest_quo_call_event(..., 'backfill') per call. Run every 10 minutes by
+// /api/cron/quo-backfill, not by /api/cron/daily. Never throws; the result
 // holds counts and error codes only.
 
 export async function runQuoBackfill(): Promise<BackfillResult> {
-  return runBackfill((key) => {
-    const service = createServiceClient();
-    return {
-      client: createQuoClient({ key, maxRequests: BACKFILL_MAX_REQUESTS, minIntervalMs: 200 }),
-      now: () => Date.now(),
-      readRows: async (ids) => {
-        const { data, error } = await service.from("call_transcripts").select(EXISTING_ROW_COLUMNS).in("quo_call_id", ids);
-        if (error) throw new BackfillDbError(error.code ?? "select_failed");
-        return existingRowsFrom((data ?? []) as unknown as Array<Record<string, unknown>>);
-      },
-      ingest: async (callId, runId, event) => {
-        const { error } = await service.rpc("ingest_quo_call_event", {
-          p_call_id: callId,
-          p_webhook_id: runId,
-          p_event: event,
-          p_source: "backfill",
-        });
-        if (error) throw new BackfillDbError(error.code ?? "ingest_failed");
-      },
-    };
-  });
+  return runBackfill((key) => serviceBackfillDeps(createServiceClient(), key));
 }

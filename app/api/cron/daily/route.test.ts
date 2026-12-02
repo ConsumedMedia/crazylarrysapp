@@ -23,10 +23,11 @@ vi.mock("@/lib/cron/jobs", () => ({
   runQuickbooksSync: job("quickbooks_sync"),
   runCallTranscriptPurge: job("call_transcript_purge"),
   runSmsReviewTextPurge: job("sms_review_purge"),
+  // Mocked so a stray call would show up in `ran`; the daily route must not call it.
   runQuoBackfill: job("quo_backfill"),
 }));
 
-const ALL = ["overdue", "reminders", "pay_links", "quickbooks_refresh", "quickbooks_sync", "call_transcript_purge", "sms_review_purge", "quo_backfill"];
+const ALL = ["overdue", "reminders", "pay_links", "quickbooks_refresh", "quickbooks_sync", "call_transcript_purge", "sms_review_purge"];
 let saved: string | undefined;
 
 beforeEach(() => {
@@ -54,14 +55,14 @@ describe("/api/cron/daily", () => {
     expect(ran).toEqual([]);
   });
 
-  it("runs every job in order, the Quo backfill last", async () => {
+  it("runs every daily job in order; the Quo backfill is not one of them (it has its own 10-minute route)", async () => {
     const r = await run();
     expect(ran).toEqual(ALL);
     expect(r.body.ok).toBe(true);
     expect(Object.keys(r.body.jobs)).toEqual(ALL);
   });
 
-  it.each(["call_transcript_purge", "sms_review_purge", "quo_backfill"])("%s reporting ok:false fails only its own entry", async (name) => {
+  it.each(["call_transcript_purge", "sms_review_purge"])("%s reporting ok:false fails only its own entry", async (name) => {
     behaviour[name] = "not_ok";
     const r = await run();
     expect(ran).toEqual(ALL);

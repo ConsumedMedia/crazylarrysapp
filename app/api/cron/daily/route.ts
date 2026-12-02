@@ -7,24 +7,23 @@ import {
   runQuickbooksSync,
   runCallTranscriptPurge,
   runSmsReviewTextPurge,
-  runQuoBackfill,
 } from "@/lib/cron/jobs";
 
 export const dynamic = "force-dynamic";
 
 /**
- * The one cron job Vercel Hobby's "2 jobs, once a day" limit actually needs —
- * runs all four daily jobs in sequence, each isolated in its own try/catch so
- * one failing job (e.g. QuickBooks down) doesn't stop the customer-facing
- * ones (overdue notices, reminders) from running.
+ * The once-a-day jobs, run in sequence by one Vercel Cron entry (vercel.json,
+ * 12:00 UTC), each isolated in its own try/catch so one failing job (e.g.
+ * QuickBooks down) doesn't stop the customer-facing ones (overdue notices,
+ * reminders) from running. The project is on Vercel Pro, so more frequent
+ * work gets its own cron entry instead: the Quo call-log backfill runs every
+ * 10 minutes from /api/cron/quo-backfill and is not part of this route.
  *
  * Order: overdue -> reminders -> pay_links -> quickbooks-refresh -> quickbooks-sync
- *        -> call_transcript_purge -> sms_review_purge -> quo_backfill.
+ *        -> call_transcript_purge -> sms_review_purge.
  * sms_review_purge (no flag) blanks flagged inbound-text bodies resolved more than 30 days ago.
  * pay_links does nothing but purge old rate-limit rows while the feature is off.
  * call_transcript_purge does nothing unless CL_CALL_TRANSCRIPT_PURGE_ENABLED=1.
- * quo_backfill does nothing unless CL_QUO_BACKFILL_ENABLED=1; it runs last because it
- * is the slowest (up to 60 s of throttled Quo reads) and nothing waits on it.
  * Customer-facing jobs run first so they're not starved by a slow QB call.
  *
  * The individual /api/cron/{overdue,reminders,quickbooks-refresh,quickbooks-sync}
@@ -33,8 +32,8 @@ export const dynamic = "force-dynamic";
  *
  *   GET /api/cron/daily   Authorization: Bearer $CL_CRON_SECRET
  *
- * Wired to Vercel Cron via vercel.json once CRON_SECRET is set in Vercel to
- * the same value as CL_CRON_SECRET — see the Vercel Cron open item.
+ * Vercel Cron sends Authorization: Bearer $CRON_SECRET, which is set in
+ * Vercel to the same value as CL_CRON_SECRET.
  */
 export async function GET(request: NextRequest) {
   const secret = process.env.CL_CRON_SECRET;
@@ -51,7 +50,6 @@ export async function GET(request: NextRequest) {
     ["quickbooks_sync", runQuickbooksSync],
     ["call_transcript_purge", runCallTranscriptPurge],
     ["sms_review_purge", runSmsReviewTextPurge],
-    ["quo_backfill", runQuoBackfill],
   ];
 
   const results: Record<string, { ok: boolean; result?: unknown; error?: string }> = {};

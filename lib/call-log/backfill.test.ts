@@ -122,8 +122,25 @@ afterEach(() => {
 // --- window -------------------------------------------------------------------
 
 describe("window", () => {
-  it("from now − 3 days to now − 30 minutes", () => {
-    expect(backfillWindow(NOW)).toEqual({ from: "2026-11-07T12:00:00.000Z", to: "2026-11-10T11:30:00.000Z" });
+  it("from now − 3 days to now − 10 minutes", () => {
+    expect(backfillWindow(NOW)).toEqual({ from: "2026-11-07T12:00:00.000Z", to: "2026-11-10T11:50:00.000Z" });
+  });
+
+  it("a given lookback (the manual catch-up) moves only the start", () => {
+    expect(backfillWindow(NOW, 10)).toEqual({ from: "2026-10-31T12:00:00.000Z", to: "2026-11-10T11:50:00.000Z" });
+  });
+
+  it("a given lookback still never reaches past retention − 1 day", () => {
+    expect(backfillWindow(NOW, 400).from).toBe("2026-05-15T12:00:00.000Z"); // now − 179 days
+  });
+
+  it("backfillOnce asks Quo for the given lookback, and for 3 days without one", async () => {
+    const q1 = fakeQuo([], {});
+    await backfillOnce(deps(q1, fakeDb()), { lookbackDays: 10 });
+    expect(q1.log[0].query["createdAt[gte]"]).toBe("2026-10-31T12:00:00.000Z");
+    const q2 = fakeQuo([], {});
+    await backfillOnce(deps(q2, fakeDb()));
+    expect(q2.log[0].query["createdAt[gte]"]).toBe("2026-11-07T12:00:00.000Z");
   });
 
   it("never reaches past retention − 1 day, whatever the lookback", async () => {
@@ -140,7 +157,7 @@ describe("window", () => {
       query: {
         phoneNumberId: "PNXYakN6nP",
         "createdAt[gte]": "2026-11-07T12:00:00.000Z",
-        "createdAt[lte]": "2026-11-10T11:30:00.000Z",
+        "createdAt[lte]": "2026-11-10T11:50:00.000Z",
         include: "summary,voicemail",
         limit: "50",
         after: undefined,

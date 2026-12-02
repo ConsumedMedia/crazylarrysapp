@@ -21,17 +21,29 @@ export const MIN_TRANSCRIPT_RETENTION_DAYS = 30;
 export const QUO_YARD_PHONE_NUMBER_ID = "PNXYakN6nP";
 
 /**
- * How far back the daily backfill looks. Covers Quo's ~27.5 h of webhook
- * retries plus one missed cron run. Never reaches past retention.
+ * How far back each backfill run looks (every 10 minutes, /api/cron/quo-backfill).
+ * Covers Quo's ~27.5 h of webhook retries with room to spare. Never reaches
+ * past retention.
  */
 export const QUO_BACKFILL_LOOKBACK_DAYS = 3;
 
-/** Calls newer than this are left for the next run, so Quo has finished processing them. */
-export const QUO_BACKFILL_SETTLE_MINUTES = 30;
+/**
+ * The most the manual catch-up (scripts/quo-backfill-catchup.ts --days N) may
+ * look back. Still never past retention.
+ */
+export const QUO_CATCHUP_MAX_DAYS = 30;
+
+/**
+ * Calls newer than this are left for the next run, so Quo has finished
+ * processing them (summary and transcript usually land within a minute of
+ * hangup). With a 10-minute schedule a call the webhook missed shows up
+ * within about 20 minutes.
+ */
+export const QUO_BACKFILL_SETTLE_MINUTES = 10;
 
 /**
  * Stage-2 switches. Each is on only when its variable is exactly "1".
- *   backfill  CL_QUO_BACKFILL_ENABLED             daily read of recent calls from Quo's API
+ *   backfill  CL_QUO_BACKFILL_ENABLED             10-minute read of recent calls from Quo's API
  *   purge     CL_CALL_TRANSCRIPT_PURGE_ENABLED    daily removal of transcript text past retention
  *   segments  CL_QUO_TRANSCRIPT_SEGMENTS_ENABLED  paused-call transcript segments merged, not replaced
  */
