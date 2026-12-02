@@ -285,6 +285,38 @@ describe.skipIf(!RUN)("schema security guard (anon-key exposure invariants)", ()
     for (const r of fns) expect(r).toEqual({ fn: r.fn, anon_x: false, ...want[r.fn] });
   });
 
+  it("Quo sync status (once it exists): staff read through RLS, service_role select+update only, the two writers INVOKER and service_role only, nothing for anon", async () => {
+    const t = await q<{ rls: boolean; anon_any: boolean; a_sel: boolean; a_write: boolean; s_sel: boolean; s_upd: boolean; s_ins_del: boolean }>(
+      `select c.relrowsecurity as rls,
+              has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as anon_any,
+              has_table_privilege('authenticated', c.oid, 'SELECT') as a_sel,
+              has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE') as a_write,
+              has_table_privilege('service_role', c.oid, 'SELECT') as s_sel,
+              has_table_privilege('service_role', c.oid, 'UPDATE') as s_upd,
+              has_table_privilege('service_role', c.oid, 'INSERT,DELETE,TRUNCATE') as s_ins_del
+       from pg_class c
+       where c.relnamespace = 'public'::regnamespace and c.relname = 'quo_sync_status'`,
+    );
+    // Before migration 20261201000000 is applied there is nothing to check.
+    if (t.length === 0) return;
+    expect(t).toEqual([{ rls: true, anon_any: false, a_sel: true, a_write: false, s_sel: true, s_upd: true, s_ins_del: false }]);
+
+    const fns = await q<{ fn: string; definer: boolean; anon_x: boolean; auth_x: boolean; svc_x: boolean }>(
+      `select p.proname as fn, p.prosecdef as definer,
+              has_function_privilege('anon', p.oid, 'execute') as anon_x,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth_x,
+              has_function_privilege('service_role', p.oid, 'execute') as svc_x
+       from pg_proc p
+       where p.pronamespace = 'public'::regnamespace
+         and p.proname in ('record_quo_webhook_heard', 'record_quo_backfill_run')
+       order by 1`,
+    );
+    expect(fns).toEqual([
+      { fn: "record_quo_backfill_run", definer: false, anon_x: false, auth_x: false, svc_x: true },
+      { fn: "record_quo_webhook_heard", definer: false, anon_x: false, auth_x: false, svc_x: true },
+    ]);
+  });
+
   it("pay-link functions: staff RPCs for authenticated, the public page's RPCs for service_role only", async () => {
     const rows = await q<{ fn: string; auth_x: boolean; svc_x: boolean }>(
       `select p.oid::regprocedure::text as fn,
