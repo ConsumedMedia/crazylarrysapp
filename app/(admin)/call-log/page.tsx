@@ -5,6 +5,7 @@ import { callLabel, isMissedCall, summaryLines, transcriptRemovedText } from "@/
 import { prettyPhone } from "@/lib/notifications/phone";
 import { formatYardDateTime } from "@/lib/time/yard";
 import { BRAND_BADGE_CLASS } from "@/lib/design/tokens";
+import { ListenToCall } from "./_components/ListenToCall";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Call log · Crazy Larry's" };
@@ -110,6 +111,14 @@ export default async function CallLogPage() {
                     </span>
                     <Caller c={c} />
                     <span className="cl-nums text-ink-2">{fmtDuration(c.duration_seconds)}</span>
+                    {!isMissed && (c.duration_seconds ?? 0) > 0 && (
+                      <ListenToCall
+                        callId={c.id}
+                        title={`${c.customer_name ?? (c.caller_number ? prettyPhone(c.caller_number) : "Unknown caller")} · ${formatYardDateTime(
+                          c.call_started_at ?? c.received_at,
+                        )}`}
+                      />
+                    )}
                   </div>
 
                   {lines.length > 0 && (
