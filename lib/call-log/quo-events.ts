@@ -20,9 +20,14 @@ export const HANDLED_EVENT_TYPES = [
 export type HandledEventType = (typeof HANDLED_EVENT_TYPES)[number];
 
 /**
- * One transcript line. Quo's docs: internal speakers carry a userId (with or
- * without an identifier); external participants carry an identifier and no
- * userId. A line with neither is "unknown" rather than a guess.
+ * One transcript line. Internal speakers carry Quo's workspace user id (with
+ * or without an identifier); external participants carry an identifier and no
+ * user id. A line with neither is "unknown" rather than a guess.
+ *
+ * Quo (API 2026-03-30) names that id `actorId` on transcript lines, in REST
+ * and in webhook deliveries alike; older docs called it `userId`. Either one
+ * marks the line as staff. Until 2026-11-30 only `userId` was read, so every
+ * line arrived as "caller" (seen on the 11-03 and 11-30 deliveries).
  */
 export interface DialogueLine {
   speaker: "staff" | "caller" | "unknown";
@@ -41,6 +46,7 @@ export interface DialogueShape {
   /** Entries in Quo's dialogue array, before empty lines are dropped. */
   entries: number;
   withUserId: number;
+  withActorId: number;
   withIdentifier: number;
   withNeither: number;
   emptyDropped: number;
@@ -102,6 +108,9 @@ const num = (v: unknown): number | undefined =>
 /** A number exactly as sent (no rounding). */
 const rawNum = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const speakerLabel = { staff: "Staff", caller: "Caller", unknown: "Unknown" } as const;
+
+/** Quo's workspace user id on a transcript line: `actorId` (current) or `userId` (older docs). */
+const staffIdOf = (d: Obj): string | null => str(d.actorId) ?? str(d.userId) ?? null;
 const direction = (v: unknown) => (v === "incoming" || v === "outgoing" ? v : undefined);
 const textList = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
@@ -179,15 +188,16 @@ export function mapQuoEvent(envelope: unknown, opts: MapOptions = {}): MappedEve
         dialogueShape = {
           entries: resource.dialogue.length,
           withUserId: entries.filter((d) => str(d.userId)).length,
+          withActorId: entries.filter((d) => str(d.actorId)).length,
           withIdentifier: entries.filter((d) => str(d.identifier)).length,
-          withNeither: entries.filter((d) => !str(d.userId) && !str(d.identifier)).length,
+          withNeither: entries.filter((d) => !staffIdOf(d) && !str(d.identifier)).length,
           emptyDropped: 0,
         };
         // One line out per non-empty entry in; nothing merged, reordered or deduplicated.
         const dialogue: DialogueLine[] = entries
           .filter((d) => typeof d.content === "string" && d.content.trim() !== "")
           .map((d) => {
-            const userId = str(d.userId) ?? null;
+            const userId = staffIdOf(d);
             const hasIdentifier = !!str(d.identifier);
             return {
               speaker: userId ? "staff" : hasIdentifier ? "caller" : "unknown",

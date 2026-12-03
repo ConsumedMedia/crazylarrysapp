@@ -266,7 +266,7 @@ describe("handleQuoWebhook — accepted deliveries", () => {
     });
     expect(r.status).toBe(500);
     expect(r.log).toEqual({ outcome: "ingest_failed", deliveryId: "msg_fail", type: "call.transcript.completed", callId: "ACcall1",
-      dialogue: { entries: 3, withUserId: 1, withIdentifier: 2, withNeither: 0, emptyDropped: 0 },
+      dialogue: { entries: 3, withUserId: 1, withActorId: 0, withIdentifier: 2, withNeither: 0, emptyDropped: 0 },
     });
   });
 
@@ -361,6 +361,61 @@ describe("transcript speakers, timing and delivery shape", () => {
     expect(JSON.stringify(m.fields.transcript_dialogue)).not.toContain("+1614");
   });
 
+  // The shape Quo actually sends (API 2026-03-30, seen 2026-11-30): the staff
+  // side carries actorId and the yard line's number, the caller side only the
+  // caller's number. Neither line has userId.
+  it("staff = actorId (Quo's current field name), with or without an identifier", () => {
+    const m = mapQuoEvent(
+      withDialogue([
+        { identifier: "+16145550142", actorId: null, content: "Hi, I need a dumpster", start: 0.5, end: 2 },
+        { identifier: "+16145550100", actorId: "USlarry", content: "Crazy Larry's, sure", start: 2.5, end: 4 },
+        { identifier: null, actorId: "USlarry", content: "On a device with no number", start: 5, end: 6 },
+        { identifier: "+16145550142", actorId: "", content: "Blank actorId is not staff", start: 7, end: 8 },
+      ]),
+    );
+    if (m.kind !== "ingest") throw new Error("expected ingest");
+    expect(m.fields.transcript_dialogue?.map((d) => [d.speaker, d.user_id])).toEqual([
+      ["caller", null],
+      ["staff", "USlarry"],
+      ["staff", "USlarry"],
+      ["caller", null],
+    ]);
+    expect(m.fields.transcript).toBe(
+      ["Caller: Hi, I need a dumpster", "Staff: Crazy Larry's, sure", "Staff: On a device with no number", "Caller: Blank actorId is not staff"].join(
+        "\n",
+      ),
+    );
+    expect(JSON.stringify(m.fields.transcript_dialogue)).not.toContain("+1614");
+  });
+
+  it("actorId wins over userId when both are present; either alone is staff", () => {
+    const m = mapQuoEvent(
+      withDialogue([
+        { actorId: "USactor", userId: "USuser", identifier: null, content: "Both", start: 0, end: 1 },
+        { userId: "USuser", identifier: null, content: "Old name only", start: 1, end: 2 },
+      ]),
+    );
+    if (m.kind !== "ingest") throw new Error("expected ingest");
+    expect(m.fields.transcript_dialogue?.map((d) => [d.speaker, d.user_id])).toEqual([
+      ["staff", "USactor"],
+      ["staff", "USuser"],
+    ]);
+  });
+
+  it("an actorId-only staff line is not counted as neither", async () => {
+    const r = await handleQuoWebhook(
+      signed(
+        withDialogue([
+          { actorId: "USlarry", identifier: null, content: "Staff", start: 0, end: 1 },
+          { actorId: null, identifier: "+16145550142", content: "Caller", start: 1, end: 2 },
+        ]),
+      ),
+      deps,
+    );
+    expect(r.status).toBe(200);
+    expect(r.log.dialogue).toEqual({ entries: 2, withUserId: 0, withActorId: 1, withIdentifier: 1, withNeither: 0, emptyDropped: 0 });
+  });
+
   it("passes repeated lines through one for one (no dedupe, no merge)", () => {
     const same = { userId: null, identifier: "+16145550142", content: "Hello?", start: 9, end: 9.5 };
     const m = mapQuoEvent(withDialogue([same, same, same]));
@@ -381,7 +436,7 @@ describe("transcript speakers, timing and delivery shape", () => {
       deps,
     );
     expect(r.status).toBe(200);
-    expect(r.log.dialogue).toEqual({ entries: 4, withUserId: 1, withIdentifier: 2, withNeither: 1, emptyDropped: 1 });
+    expect(r.log.dialogue).toEqual({ entries: 4, withUserId: 1, withActorId: 0, withIdentifier: 2, withNeither: 1, emptyDropped: 1 });
     const line = JSON.stringify(r.log);
     expect(line).not.toContain("+1614");
     expect(line).not.toContain("4111");
