@@ -83,6 +83,14 @@ const ROWS: CallTranscriptRow[] = [
 ];
 
 vi.mock("@/lib/auth/requireStaff", () => ({ requireStaff: async () => ({}) }));
+// The popup has its own test (ListenToCall.test.tsx); here, only what the page hands it.
+vi.mock("./_components/ListenToCall", () => ({
+  ListenToCall: (p: { callId: string; title: string }) => (
+    <button type="button" data-call-id={p.callId} data-title={p.title}>
+      ▶ Listen to call
+    </button>
+  ),
+}));
 vi.mock("@/lib/call-log/queries", () => ({ listCallTranscripts: async () => ROWS }));
 
 describe("/call-log page", () => {
@@ -142,5 +150,36 @@ describe("/call-log page", () => {
     expect(r4).toContain("<li>Asked about a 10 yard.</li>");
     // Rows that were never purged don't say it, including r3 which simply has no transcript.
     expect(html.slice(0, html.indexOf("(614) 555-0177"))).not.toContain("Transcript removed");
+  });
+
+  it("Listen to call: on every answered call with a length, never on a missed one or one with no length; no Quo id or link on the page", async () => {
+    const { default: CallLogPage } = await import("./page");
+    const html = renderToStaticMarkup(await CallLogPage());
+    // r1, r3, r5, r4 are answered with 55 s; r2 is missed (voicemail, no length).
+    expect(html.match(/Listen to call/g)).toHaveLength(4);
+    const r2 = html.slice(html.indexOf("Missed · voicemail"), html.indexOf("Call me back about a pickup."));
+    expect(r2).not.toContain("Listen to call");
+    // The popup asks for the recording by OUR row id; Quo's call id and links stay on the server.
+    expect((html.match(/data-call-id="[^"]+"/g) ?? []).map((m) => m.slice(14, -1))).toEqual(["r1", "r3", "r5", "r4"]);
+    expect(html).toContain('data-title="Pat Example · ');
+    expect(html).toContain('data-title="(614) 555-0188 · ');
+    expect(html).toContain('data-title="Unknown caller · ');
+    expect(html).not.toContain("AC0");
+    expect(html).not.toContain("quo.com");
+    expect(html).not.toContain("<audio");
+  });
+
+  it("no Listen button on a zero-length answered call, or on a missed call even if Quo gave it a length", async () => {
+    ROWS.splice(
+      0,
+      ROWS.length,
+      { ...base, id: "z1", duration_seconds: 0 },
+      { ...base, id: "z2", duration_seconds: null },
+      { ...base, id: "z3", call_status: "missed", duration_seconds: 20 },
+    );
+    vi.resetModules();
+    const { default: CallLogPage } = await import("./page");
+    const html = renderToStaticMarkup(await CallLogPage());
+    expect(html).not.toContain("Listen to call");
   });
 });
