@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { DispatchJob } from "@/lib/dispatch/types";
 import { CompleteButton } from "./CompleteButton";
+import { CallCustomer } from "./CallCustomer";
 import { yardToday } from "@/lib/time/yard";
 import { DRIVER_NOT_PAID, isUnpaidDue } from "@/lib/bookings/unpaid-due";
 
@@ -136,12 +137,9 @@ export function JobDetailContent({
           )}
         </div>
         {job.customer_phone && (
-          <a
-            href={`tel:${job.customer_phone}`}
-            className="mt-1 inline-block cl-nums text-[15px] font-bold text-teal-tint-ink underline"
-          >
-            {job.customer_phone}
-          </a>
+          <div>
+            <CallCustomer phone={job.customer_phone} name={job.customer_name} variant="number" />
+          </div>
         )}
       </div>
 
