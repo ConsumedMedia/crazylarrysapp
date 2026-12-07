@@ -317,6 +317,59 @@ describe.skipIf(!RUN)("schema security guard (anon-key exposure invariants)", ()
     ]);
   });
 
+  it("contractor directory (once it exists): staff-only table through RLS, nothing for anon, role checks on customers, the role-clearing trigger callable by no API role", async () => {
+    const t = await q<{ rls: boolean; anon_any: boolean; a_crud: boolean; a_extra: boolean; policies: string }>(
+      `select c.relrowsecurity as rls,
+              has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as anon_any,
+              (has_table_privilege('authenticated', c.oid, 'SELECT') and has_table_privilege('authenticated', c.oid, 'INSERT')
+               and has_table_privilege('authenticated', c.oid, 'UPDATE') and has_table_privilege('authenticated', c.oid, 'DELETE')) as a_crud,
+              has_table_privilege('authenticated', c.oid, 'TRUNCATE,REFERENCES,TRIGGER') as a_extra,
+              (select string_agg(policyname || ' ' || cmd || ' ' || roles::text || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, ''), '; ' order by policyname)
+                 from pg_policies where schemaname = 'public' and tablename = 'contractor_companies') as policies
+       from pg_class c
+       where c.relnamespace = 'public'::regnamespace and c.relname = 'contractor_companies'`,
+    );
+    // Before migration 20261207000000 is applied there is nothing to check.
+    if (t.length === 0) return;
+    expect(t).toEqual([
+      {
+        rls: true,
+        anon_any: false,
+        a_crud: true,
+        a_extra: false,
+        policies: "contractor_companies: staff full access ALL {authenticated} is_staff() is_staff()",
+      },
+    ]);
+
+    const cons = await q<{ conname: string }>(
+      `select conname from pg_constraint
+       where conrelid = 'public.customers'::regclass and convalidated
+         and conname in ('customers_contractor_role_check', 'customers_contractor_role_needs_company_check', 'customers_contractor_company_id_fkey')
+       order by 1`,
+    );
+    expect(cons.map((r) => r.conname)).toEqual([
+      "customers_contractor_company_id_fkey",
+      "customers_contractor_role_check",
+      "customers_contractor_role_needs_company_check",
+    ]);
+    const idx = await q<{ indexname: string }>(
+      `select indexname from pg_indexes where schemaname = 'public'
+         and indexname in ('contractor_companies_name_key', 'customers_one_confirmed_default_per_company')
+         and indexdef like 'CREATE UNIQUE INDEX%' order by 1`,
+    );
+    expect(idx.map((r) => r.indexname)).toEqual(["contractor_companies_name_key", "customers_one_confirmed_default_per_company"]);
+
+    const fns = await q<{ fn: string; definer: boolean; anon_x: boolean; auth_x: boolean; svc_x: boolean }>(
+      `select p.proname as fn, p.prosecdef as definer,
+              has_function_privilege('anon', p.oid, 'execute') as anon_x,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth_x,
+              has_function_privilege('service_role', p.oid, 'execute') as svc_x
+       from pg_proc p
+       where p.pronamespace = 'public'::regnamespace and p.proname = '_clear_contractor_roles'`,
+    );
+    expect(fns).toEqual([{ fn: "_clear_contractor_roles", definer: false, anon_x: false, auth_x: false, svc_x: false }]);
+  });
+
   it("pay-link functions: staff RPCs for authenticated, the public page's RPCs for service_role only", async () => {
     const rows = await q<{ fn: string; auth_x: boolean; svc_x: boolean }>(
       `select p.oid::regprocedure::text as fn,
