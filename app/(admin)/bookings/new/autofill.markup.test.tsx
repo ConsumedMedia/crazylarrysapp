@@ -7,7 +7,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { formHooksMock } from "@/test/form-hooks";
-import type { PickedCustomer } from "@/lib/customers/search-shared";
+import fs from "node:fs";
+import path from "node:path";
+import type { ContractorRole, CustomerHit, PickedCustomer } from "@/lib/customers/search-shared";
 import { AddressOptions, ConsentOnFile, EditWarnings, PickedBanner, SearchResults } from "./_components/CustomerAutofill";
 import { editWarnings } from "@/lib/customers/autofill";
 
@@ -147,5 +149,112 @@ describe("no customer", () => {
   it("a malformed ?customer= is ignored, not looked up", async () => {
     const html = await page("not-a-uuid");
     expect(html).not.toContain('name="customerId"');
+  });
+});
+
+describe("contractor directory", () => {
+  const G = (id: string, name: string, first: boolean, role: ContractorRole | null = null): CustomerHit => ({
+    id,
+    name,
+    phone: `+1614555${id.padStart(4, "0")}`,
+    company: "Shaffer Construction",
+    bookings: 0,
+    contractor: { companyId: "k-s", company: "Shaffer Construction", role },
+    group: { companyId: "k-s", company: "Shaffer Construction", size: 3, hasDefault: false, alias: null, first },
+  });
+  const shaffer: CustomerHit[] = [G("1", "Chuck", true), G("2", "Greg", false), G("3", "Travis", false)];
+
+  it("a company with several contacts and no default: one header telling staff to pick, every contact an option, none selected", () => {
+    const html = r(<SearchResults state={{ status: "results", hits: shaffer }} activeIndex={-1} onPick={() => {}} />);
+    expect(html.match(/data-testid="company-group"/g)).toHaveLength(1);
+    expect(html).toContain("Shaffer Construction · 3 contacts · no default — pick the one for this job");
+    expect(html).toMatch(/<li role="presentation" data-testid="company-group"/);
+    expect(html.match(/role="option"/g)).toHaveLength(3);
+    for (const n of ["Chuck", "Greg", "Travis"]) expect(html).toContain(`>${n}</span>`);
+    expect(html).not.toContain('aria-selected="true"');
+    // option ids follow the hit index (the header is not an option), so arrow keys land on contacts
+    expect(html).toMatch(/id="customer-search-results-0" role="option"[^>]*>.*Chuck/);
+    expect(html).toMatch(/id="customer-search-results-2" role="option"[^>]*>.*Travis/);
+  });
+  it("roles labelled; the default first as given; no 'pick' line when the company has a default", () => {
+    const hits: CustomerHit[] = [
+      { ...G("1", "Dakota", true, "confirmed_default"), group: { companyId: "k-6", company: "614 Exteriors", size: 2, hasDefault: true, alias: null, first: true } },
+      { ...G("2", "Bill Hintersheid", false, "backup_only"), group: { companyId: "k-6", company: "614 Exteriors", size: 2, hasDefault: true, alias: null, first: false } },
+    ];
+    const html = r(<SearchResults state={{ status: "results", hits }} activeIndex={-1} onPick={() => {}} />);
+    expect(html).toContain(">614 Exteriors · 2 contacts</li>");
+    expect(html).not.toContain("pick the one");
+    expect(html.indexOf(">Default</span>")).toBeLessThan(html.indexOf(">Backup only</span>"));
+  });
+  it("a contractor found by name or phone (no block): company shown on the row, no header", () => {
+    const hit: CustomerHit = { id: "h", name: "Homdi", phone: "+16145550301", company: "NICC", bookings: 0, contractor: { companyId: "k-n", company: "NICC", role: null } };
+    const html = r(<SearchResults state={{ status: "results", hits: [hit] }} activeIndex={-1} onPick={() => {}} />);
+    expect(html).toContain(" · NICC");
+    expect(html).not.toContain("company-group");
+    expect(html).not.toContain("contact-role");
+  });
+  it("picked contractor: company, role and notes in the banner (staff form only)", () => {
+    const html = r(
+      <PickedBanner
+        picked={{ ...PICKED, contractor: { company: "614 Exteriors", role: "backup_only", notes: ["Use Bill only when Daniel specifies Bill."] } }}
+        onClear={() => {}}
+      />,
+    );
+    expect(html).toContain('data-testid="contractor-details"');
+    expect(html).toContain("614 Exteriors");
+    expect(html).toContain("Backup only");
+    expect(html).toContain("Note: Use Bill only when Daniel specifies Bill.");
+    const none = r(<PickedBanner picked={{ ...PICKED, contractor: { company: "Shaffer Construction", role: null, notes: [] } }} onClear={() => {}} />);
+    expect(none).toContain("No set role: use the contact for this job");
+    expect(none).not.toContain("contractor-notes");
+  });
+  it("an ordinary customer's banner has no contractor details", () => {
+    expect(r(<PickedBanner picked={PICKED} onClear={() => {}} />)).not.toContain("contractor-details");
+  });
+  it("company default address offered first and labelled; still only a button", () => {
+    const options = [
+      { label: "5550 Britton Pkwy, Dublin, OH 43016", parts: { street: "5550 Britton Pkwy", city: "Dublin", state: "OH", zip: "43016" }, companyDefault: true as const },
+      ...PICKED.addresses,
+    ];
+    const html = r(<AddressOptions options={options} onUse={() => {}} onNew={() => {}} />);
+    expect(html).toContain("Company default and previous addresses");
+    expect(html).toMatch(/<button type="button" class="[^"]*">Company default · 5550 Britton Pkwy, Dublin, OH 43016<\/button>/);
+    expect(html.indexOf("Company default ·")).toBeLessThan(html.indexOf("1 Test St"));
+    expect(r(<AddressOptions options={PICKED.addresses} onUse={() => {}} onNew={() => {}} />)).toContain(">Previous addresses<");
+  });
+  it("?customer= a contractor contact: banner with company details, company address offered, every address field still empty", async () => {
+    customer = {
+      ...PICKED,
+      addresses: [{ label: "5550 Britton Pkwy, Dublin, OH 43016", parts: { street: "5550 Britton Pkwy", city: "Dublin", state: "OH", zip: "43016" }, companyDefault: true }],
+      contractor: { company: "NICC", role: null, notes: ["probe note"] },
+    };
+    const html = await page(ID);
+    expect(html).toContain('data-testid="contractor-details"');
+    expect(html).toContain("Note: probe note");
+    expect(html).toContain("Company default · 5550 Britton Pkwy");
+    for (const f of ["street", "city", "zip"]) expect(html).toMatch(new RegExp(`name="${f}"[^>]*value=""`));
+  });
+});
+
+describe("staff-only: the banner and the search library never reach a customer-facing page", () => {
+  const ROOT = path.resolve(__dirname, "../../../..");
+  const files = (dir: string): string[] =>
+    fs.existsSync(dir)
+      ? fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+          const p = path.join(dir, e.name);
+          return e.isDirectory() ? files(p) : /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [p] : [];
+        })
+      : [];
+  it("only files under app/(admin)/bookings/new import CustomerAutofill, customer-actions or lib/customers/search", () => {
+    const all = [...files(path.join(ROOT, "app")), ...files(path.join(ROOT, "lib")), ...files(path.join(ROOT, "components"))];
+    const importers = all
+      .filter((p) => /CustomerAutofill|customer-actions|@\/lib\/customers\/search["']|\.\/search["']/.test(fs.readFileSync(p, "utf8")))
+      .map((p) => path.relative(ROOT, p).split(path.sep).join("/"))
+      .sort();
+    expect(importers.length).toBeGreaterThan(0);
+    for (const p of importers) expect(p, p).toMatch(/^app\/\(admin\)\/bookings\/new\//);
+  });
+  it("PickedBanner lives in a staff route group file", () => {
+    expect(fs.existsSync(path.join(ROOT, "app/(admin)/bookings/new/_components/CustomerAutofill.tsx"))).toBe(true);
   });
 });
