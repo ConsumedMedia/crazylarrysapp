@@ -11,6 +11,7 @@ import { notifyPayLink, type ChannelOutcome } from "@/lib/notifications/notify";
 import { payLinkTokenKey, payLinkUrl } from "./token";
 import { NO_REACHABLE_CONTACT, reachable, scrubPayTokens } from "./contact";
 import type { CreateBookingInput } from "@/lib/bookings/types";
+import { BAD_RENTAL_DAYS_MESSAGE, parseStaffRentalDays } from "@/lib/bookings/rental-length";
 
 /**
  * Staff side of pay links. Runs on the staff member's own session (never
@@ -81,6 +82,9 @@ export async function createPayLinkBooking(
 ): Promise<{ bookingId: string } & PayLinkSendResult> {
   await assertStaff();
   if (!reachable(input)) throw new PayLinkError(HINTS.no_reachable_contact, "no_reachable_contact");
+  if (parseStaffRentalDays(input.rentalDays) === null) {
+    throw new BookingCreateError(BAD_RENTAL_DAYS_MESSAGE, "bad_rental");
+  }
   const params = normalizeBookingInput(input);
   // The order cutoff applies to pay-link bookings; the database enforces it
   // again. "Create unpaid without a pay link" is a phone booking and doesn't.

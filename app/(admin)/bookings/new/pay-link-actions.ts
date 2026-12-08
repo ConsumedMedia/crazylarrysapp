@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { NotAuthorizedError } from "@/lib/auth/requireStaff";
 import { BookingCreateError } from "@/lib/bookings/create";
 import { isDumpsterSize } from "@/lib/dumpsters/state-machine";
+import { BAD_RENTAL_DAYS_MESSAGE, parseStaffRentalDays } from "@/lib/bookings/rental-length";
 import { createPayLinkBooking, PayLinkError } from "@/lib/pay-links/staff";
 import { scrubPayTokens } from "@/lib/pay-links/contact";
 import type { ChannelOutcome } from "@/lib/notifications/notify";
@@ -40,6 +41,9 @@ export async function createPayLinkBookingAction(
   const f = (k: string) => String(formData.get(k) ?? "").trim();
   const size = f("size");
   if (!isDumpsterSize(size)) return { ok: false, error: "Pick a dumpster size." };
+  // Same rule as createStaffBookingAction: 5 or 7 only; no pickup date is read.
+  const rentalDays = parseStaffRentalDays(formData.get("rentalDays"));
+  if (rentalDays === null) return { ok: false, error: BAD_RENTAL_DAYS_MESSAGE };
 
   // Same fields, same shaping as createStaffBookingAction.
   const placement = f("placement");
@@ -48,6 +52,7 @@ export async function createPayLinkBookingAction(
     const r = await createPayLinkBooking({
       size,
       deliveryDate: f("deliveryDate"),
+      rentalDays,
       street: f("street"),
       city: f("city"),
       state: f("state"),

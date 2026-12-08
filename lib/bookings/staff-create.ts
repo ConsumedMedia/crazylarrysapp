@@ -7,6 +7,7 @@ import {
   normalizeBookingInput,
 } from "./create";
 import type { CreateBookingInput } from "./types";
+import { BAD_RENTAL_DAYS_MESSAGE, parseStaffRentalDays } from "./rental-length";
 
 /**
  * Staff manual booking (phone / in person). Same validation, pricing gate,
@@ -23,6 +24,11 @@ export async function staffCreateBooking(
   input: CreateBookingInput & { customerId?: string | null },
 ): Promise<{ bookingId: string }> {
   await assertStaff();
+  // Staff bookings are 5 (Homeowner) or 7 (Contractor) days, never the
+  // library's 1-60 range or its default.
+  if (parseStaffRentalDays(input.rentalDays) === null) {
+    throw new BookingCreateError(BAD_RENTAL_DAYS_MESSAGE, "bad_rental");
+  }
   const params = normalizeBookingInput(input);
 
   const supabase = createClient();

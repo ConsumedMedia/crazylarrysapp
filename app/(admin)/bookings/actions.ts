@@ -18,6 +18,7 @@ import { staffCreateBooking } from "@/lib/bookings/staff-create";
 import { BookingCreateError } from "@/lib/bookings/create";
 import { notifyBookingConfirmation } from "@/lib/notifications/notify";
 import { isDumpsterSize } from "@/lib/dumpsters/state-machine";
+import { BAD_RENTAL_DAYS_MESSAGE, parseStaffRentalDays } from "@/lib/bookings/rental-length";
 
 export interface BookingActionState {
   ok: boolean;
@@ -136,6 +137,10 @@ export async function createStaffBookingAction(
   const f = (k: string) => String(formData.get(k) ?? "").trim();
   const size = f("size");
   if (!isDumpsterSize(size)) return { ok: false, error: "Pick a dumpster size." };
+  // 5 (Homeowner) or 7 (Contractor) only, untrimmed: anything else is refused.
+  // There is no pickup date field: the database derives it from these two.
+  const rentalDays = parseStaffRentalDays(formData.get("rentalDays"));
+  if (rentalDays === null) return { ok: false, error: BAD_RENTAL_DAYS_MESSAGE };
 
   const placement = f("placement");
   const notes = f("placementNotes");
@@ -144,6 +149,7 @@ export async function createStaffBookingAction(
     ({ bookingId } = await staffCreateBooking({
       size,
       deliveryDate: f("deliveryDate"),
+      rentalDays,
       street: f("street"),
       city: f("city"),
       state: f("state"),

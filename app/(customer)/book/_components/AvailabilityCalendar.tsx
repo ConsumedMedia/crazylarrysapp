@@ -215,8 +215,10 @@ export function AvailabilityCalendar({
             const isPickup = cell.date === pickupDay;
             const inWindow =
               windowDays.has(cell.date) && !isDrop && !isPickup;
+            // Not while loading: the old answer may be for another size or
+            // rental length (staff switch Homeowner / Contractor).
             const selectable =
-              !!day && (day.state === "open" || day.state === "limited");
+              !loading && !!day && (day.state === "open" || day.state === "limited");
             return (
               <DayCell
                 key={cell.date}
