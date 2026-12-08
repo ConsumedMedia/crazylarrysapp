@@ -111,7 +111,8 @@ describe("searchCustomers (staff session)", () => {
     await searchCustomers("Pat");
     const sel = fake.calls.filter((c) => c.table === "customers" && c.op === "select");
     expect(sel.length).toBeGreaterThan(0);
-    for (const s of sel) expect(s.args[0]).toBe("id, full_name, phone, email, company_name, sms_consent");
+    for (const s of sel) expect(s.args[0]).toBe("id, full_name, phone, email, company_name, sms_consent, contractor_company_id, contractor_role");
+    expect(fake.calls.find((c) => c.table === "contractor_companies" && c.op === "select")?.args[0]).toBe("id, name, aliases");
     expect(fake.calls.find((c) => c.table === "bookings" && c.op === "select")?.args[0]).toBe("customer_id");
   });
 
@@ -178,7 +179,7 @@ describe("pickCustomer", () => {
   it("names its columns", async () => {
     await pickCustomer("c-01");
     expect(fake.calls.filter((c) => c.op === "select").map((c) => `${c.table}: ${c.args[0]}`)).toEqual([
-      "customers: id, full_name, phone, email, company_name, sms_consent",
+      "customers: id, full_name, phone, email, company_name, sms_consent, contractor_company_id, contractor_role",
       "bookings: delivery_address, delivery_date",
       "bookings: id",
       "consent_records: granted, source, recorded_at",

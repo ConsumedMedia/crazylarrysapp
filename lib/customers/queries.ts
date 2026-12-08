@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/requireStaff";
+import { customerListFilter, matchCompanies, type CompanyRow } from "./search-shared";
 
 export interface CustomerListRow {
   id: string;
@@ -30,7 +31,11 @@ export interface CustomerDetail {
   }>;
 }
 
-/** Searchable staff directory. `q` matches name / email / phone / company. */
+/**
+ * Searchable staff directory. `q` matches name / email / phone / company, and
+ * a contractor company's name or alias (listing that company's contacts).
+ * Straight and curly apostrophes match each other.
+ */
 export async function listCustomers(q?: string): Promise<CustomerListRow[]> {
   await requireStaff();
   const supabase = createClient();
@@ -43,12 +48,13 @@ export async function listCustomers(q?: string): Promise<CustomerListRow[]> {
 
   const term = q?.trim();
   if (term) {
-    // PostgREST's .or() uses "," and "()" as syntax — strip them from the
-    // search term so a name like "Smith, John" can't split into bogus clauses.
-    const esc = term.replace(/[,()]/g, " ").replace(/[%_]/g, (c) => `\\${c}`);
-    query = query.or(
-      `full_name.ilike.%${esc}%,email.ilike.%${esc}%,phone.ilike.%${esc}%,company_name.ilike.%${esc}%`,
-    );
+    const { data: companies, error: coErr } = await supabase
+      .from("contractor_companies")
+      .select("id, name, aliases")
+      .limit(1000);
+    if (coErr) throw new Error(`listCustomers companies: ${coErr.message}`);
+    const ids = matchCompanies((companies ?? []) as CompanyRow[], term).map((m) => m.company.id);
+    query = query.or(customerListFilter(term, ids));
   }
 
   const { data, error } = await query;
