@@ -3,10 +3,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { AvailabilityCalendar } from "@/app/(customer)/book/_components/AvailabilityCalendar";
-import { DEFAULT_RENTAL_DAYS } from "@/lib/availability/compute";
 import { rentalWindow } from "@/lib/availability/dates";
 import { DUMPSTER_SIZES, type DumpsterSize } from "@/lib/dumpsters/state-machine";
 import type { PricingConfig } from "@/lib/bookings/pricing";
+import {
+  defaultRentalKind,
+  PRICE_NOT_ADJUSTED_NOTE,
+  recheckDeliveryDate,
+  RENTAL_KIND_LABEL,
+  STAFF_RENTAL_DAYS,
+  type RentalKind,
+} from "@/lib/bookings/rental-length";
 import { createStaffBookingAction, type BookingActionState } from "../../actions";
 import { emailOwnerAction, pickCustomerAction, searchCustomersAction } from "../customer-actions";
 import type { CustomerHit, PickedCustomer } from "@/lib/customers/search-shared";
@@ -61,6 +68,44 @@ function Submit({ disabled }: { disabled: boolean }) {
     >
       {pending ? "Creating…" : "Create booking (unpaid)"}
     </button>
+  );
+}
+
+/**
+ * Homeowner (5 days) / Contractor (7 days). Controls the rental length only:
+ * the price is never changed by it.
+ */
+function RentalLengthChoice({
+  kind,
+  onChange,
+}: {
+  kind: RentalKind;
+  onChange: (k: RentalKind) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-ink-3">
+        Rental length
+      </span>
+      <div role="group" aria-label="Rental length" className="flex flex-wrap gap-2">
+        {(["homeowner", "contractor"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={k === kind}
+            onClick={() => onChange(k)}
+            className={`border-2 px-3 py-2 text-[12px] font-extrabold ${
+              k === kind ? "border-ink bg-ink text-surface" : "border-line hover:border-ink"
+            }`}
+          >
+            {RENTAL_KIND_LABEL[k]} ({STAFF_RENTAL_DAYS[k]} days)
+          </button>
+        ))}
+      </div>
+      <p className="text-[11px] text-ink-3" data-testid="rental-price-note">
+        {PRICE_NOT_ADJUSTED_NOTE}
+      </p>
+    </div>
   );
 }
 
@@ -172,6 +217,58 @@ export function BookingFormLayout({
   const [pickError, setPickError] = useState(false);
   const [emailOwner, setEmailOwner] = useState<string | null>(null);
 
+  const [size, setSize] = useState<DumpsterSize>("15yd");
+  const [deliveryDate, setDeliveryDate] = useState<string | null>(null);
+  // Homeowner / Contractor. Starts at the customer's default; a staff click
+  // overrides it and sticks until a different customer is picked or "Not this
+  // customer" is pressed (both reset it to that default).
+  const [rentalKind, setRentalKind] = useState<RentalKind>(() => defaultRentalKind(customer));
+  const rentalDays = STAFF_RENTAL_DAYS[rentalKind];
+  const [checkingDate, setCheckingDate] = useState(false);
+  const [dateNotice, setDateNotice] = useState<string | null>(null);
+  const recheckSeq = useRef(0);
+  // Handlers that run after an await read the current values from here, not
+  // from the render they were created in.
+  const live = useRef({ size, deliveryDate, rentalKind, pickedId: picked?.id ?? null });
+  live.current = { size, deliveryDate, rentalKind, pickedId: picked?.id ?? null };
+
+  /** Any newer date / size / length decision makes an in-flight re-check stale. */
+  const cancelRecheck = () => {
+    recheckSeq.current++;
+    setCheckingDate(false);
+  };
+
+  /**
+   * Set the rental length. With a delivery date picked and the length really
+   * changing, that date is re-checked for the new length; Submit waits, and a
+   * date that no longer fits (or can't be checked) is cleared with the reason.
+   */
+  const changeRentalKind = (next: RentalKind) => {
+    const cur = live.current;
+    setRentalKind(next);
+    if (STAFF_RENTAL_DAYS[next] === STAFF_RENTAL_DAYS[cur.rentalKind]) return;
+    cancelRecheck();
+    setDateNotice(null);
+    if (!cur.deliveryDate) return;
+    const mine = recheckSeq.current;
+    const date = cur.deliveryDate;
+    setCheckingDate(true);
+    void recheckDeliveryDate(cur.size, date, STAFF_RENTAL_DAYS[next]).then((r) => {
+      if (mine !== recheckSeq.current) return;
+      setCheckingDate(false);
+      if (!r.ok && live.current.deliveryDate === date) {
+        setDeliveryDate(null);
+        setDateNotice(r.message);
+      }
+    });
+  };
+
+  const pickDeliveryDate = (d: string) => {
+    cancelRecheck();
+    setDateNotice(null);
+    setDeliveryDate(d);
+  };
+
   const searcher = useRef<ReturnType<typeof createSearchController<CustomerHit>> | null>(null);
   useEffect(() => {
     searcher.current = createSearchController<CustomerHit>({
@@ -220,6 +317,8 @@ export function BookingFormLayout({
       return;
     }
     const f = fillFromPick(r.customer);
+    // A different customer: the length goes back to that customer's default.
+    if (r.customer.id !== live.current.pickedId) changeRentalKind(defaultRentalKind(r.customer));
     setPicked(r.customer);
     setContactName(f.name);
     setContactPhone(f.phone);
@@ -242,6 +341,7 @@ export function BookingFormLayout({
     setContactEmail("");
     setCompanyName("");
     setSmsConsent(false);
+    changeRentalKind(defaultRentalKind(null));
     if (addressFromOffer) {
       setStreet("");
       setCity("");
@@ -282,9 +382,6 @@ export function BookingFormLayout({
     ? editWarnings(picked, { name: contactName, phone: contactPhone, email: contactEmail, company: companyName }, emailOwner)
     : [];
 
-  const [size, setSize] = useState<DumpsterSize>("15yd");
-  const [deliveryDate, setDeliveryDate] = useState<string | null>(null);
-
   const quote = useMemo(() => {
     const z = pricing.sizes.find((x) => x.size === size);
     if (!z || !z.is_active || z.base_price <= 0 || pricing.settings.tax_rate <= 0)
@@ -294,14 +391,17 @@ export function BookingFormLayout({
     return { subtotal, tax, total: subtotal + tax };
   }, [size, pricing]);
 
+  // Display only: the server derives the real pickup date from the delivery
+  // date and the rental length; no pickup date is ever submitted.
   const pickupDate = deliveryDate
-    ? rentalWindow(deliveryDate, DEFAULT_RENTAL_DAYS).at(-1)!
+    ? rentalWindow(deliveryDate, rentalDays).at(-1)!
     : null;
 
   return (
     <form action={action} className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
       <input type="hidden" name="size" value={size} />
       <input type="hidden" name="deliveryDate" value={deliveryDate ?? ""} />
+      <input type="hidden" name="rentalDays" value={rentalDays} />
       {picked && <input type="hidden" name="customerId" value={picked.id} />}
 
       <div className="flex flex-col gap-4">
@@ -313,6 +413,8 @@ export function BookingFormLayout({
                 type="button"
                 onClick={() => {
                   setSize(s);
+                  cancelRecheck();
+                  setDateNotice(null);
                   setDeliveryDate(null); // availability differs per size
                 }}
                 className={`border-2 px-3 py-2 text-[12px] font-extrabold ${
@@ -323,11 +425,27 @@ export function BookingFormLayout({
               </button>
             ))}
           </div>
+          <RentalLengthChoice kind={rentalKind} onChange={changeRentalKind} />
           <AvailabilityCalendar
             size={size}
+            rentalDays={rentalDays}
             selectedDate={deliveryDate}
-            onSelectDate={setDeliveryDate}
+            onSelectDate={pickDeliveryDate}
           />
+          {checkingDate && (
+            <p role="status" className="text-[12px] font-semibold text-ink-2" data-testid="rental-recheck">
+              Checking the delivery date for {rentalDays} days…
+            </p>
+          )}
+          {dateNotice && (
+            <p
+              role="status"
+              data-testid="rental-recheck"
+              className="border-l-4 border-orange bg-orange-tint px-3 py-2 text-[12px] font-semibold text-orange-tint-ink"
+            >
+              {dateNotice}
+            </p>
+          )}
           <p className="text-[11px] text-ink-3">
             Earliest delivery is tomorrow. Availability is re-checked when you
             submit, under the same lock as online checkout.
@@ -468,7 +586,7 @@ export function BookingFormLayout({
           <div className="flex flex-col gap-1.5 text-[13px]">
             <div className="flex justify-between">
               <span className="text-ink-2">Size</span>
-              <span className="font-bold">{size.replace("yd", " yd")} · {DEFAULT_RENTAL_DAYS} days</span>
+              <span className="font-bold">{size.replace("yd", " yd")} · {rentalDays} days ({RENTAL_KIND_LABEL[rentalKind]})</span>
             </div>
             <div className="flex justify-between">
               <span className="text-ink-2">Delivery</span>
@@ -492,7 +610,7 @@ export function BookingFormLayout({
             )}
           </div>
           {summaryNote}
-          {renderSubmit({ ready: !!deliveryDate && !!quote, deliveryDate, contactEmail, contactPhone, smsConsent })}
+          {renderSubmit({ ready: !!deliveryDate && !!quote && !checkingDate, deliveryDate, contactEmail, contactPhone, smsConsent })}
         </Section>
       </div>
     </form>

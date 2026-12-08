@@ -150,3 +150,32 @@ describe("AvailabilityCalendar and the order cutoff", () => {
     expect(onDateClosed).not.toHaveBeenCalled();
   });
 });
+
+describe("AvailabilityCalendar and the rental length (staff Homeowner / Contractor)", () => {
+  it("a new length refetches with it, and no day is selectable until that answer is in", async () => {
+    let rentalDays = 5;
+    let release: (() => void) | null = null;
+    vi.stubGlobal("fetch", async (url: string) => {
+      fetchCalls.push(url);
+      if (url.includes("rentalDays=7")) await new Promise<void>((r) => (release = r));
+      return respond();
+    });
+    const m = mount(() => createElement(AvailabilityCalendar, { size: "15yd", rentalDays, onSelectDate: () => {} }));
+    m.hosts();
+    await flush();
+    m.hosts();
+    expect(selectableDays(m)).toEqual([12, 13, 14]);
+
+    rentalDays = 7;
+    m.hosts();
+    await flush();
+    expect(fetchCalls.at(-1)).toContain("rentalDays=7");
+    // The 5-day answer is still on screen, but it isn't for 7 days: nothing to click.
+    expect(selectableDays(m)).toEqual([]);
+
+    release!();
+    await flush();
+    m.hosts();
+    expect(selectableDays(m)).toEqual([12, 13, 14]);
+  });
+});

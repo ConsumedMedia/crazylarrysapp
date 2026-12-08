@@ -23,6 +23,7 @@ vi.mock("@/lib/pay-links/staff", async () => {
 const form = () => {
   const fd = new FormData();
   fd.set("size", "15yd");
+  fd.set("rentalDays", "5");
   return fd;
 };
 

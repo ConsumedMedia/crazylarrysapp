@@ -31,6 +31,7 @@ const AFTER_ROW = {
 const input = (deliveryDate: string) => ({
   size: "15yd" as const,
   deliveryDate,
+  rentalDays: 5,
   street: "1 Test St",
   city: "Columbus",
   state: "OH",

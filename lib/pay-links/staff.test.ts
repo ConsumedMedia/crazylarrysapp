@@ -135,6 +135,7 @@ const tomorrowPlus = () => {
 const input = (over: Record<string, unknown> = {}) => ({
   size: "15yd" as const,
   deliveryDate: tomorrowPlus(),
+  rentalDays: 5,
   street: "1 Test St",
   city: "Columbus",
   state: "OH",
@@ -150,6 +151,7 @@ function form(over: Record<string, string> = {}) {
   const base: Record<string, string> = {
     size: "15yd",
     deliveryDate: tomorrowPlus(),
+    rentalDays: "5",
     street: "1 Test St",
     city: "Columbus",
     state: "OH",
