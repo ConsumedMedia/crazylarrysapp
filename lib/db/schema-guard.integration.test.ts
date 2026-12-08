@@ -421,6 +421,52 @@ describe.skipIf(!RUN)("schema security guard (anon-key exposure invariants)", ()
     for (const f of fns) expect(f.src, f.fn).toMatch(/d\.profile_id = auth\.uid\(\)\s+and d\.active/);
   });
 
+  it("driver calendar (once it exists): DEFINER with search_path=public, EXECUTE for authenticated only, active-driver check in the body", async () => {
+    const rows = await q<{
+      definer: boolean;
+      config: string | null;
+      lang: string;
+      volatility: string;
+      owner: string;
+      anon_x: boolean;
+      auth_x: boolean;
+      svc_x: boolean;
+      public_x: boolean;
+      src: string;
+    }>(
+      `select p.prosecdef as definer, p.proconfig::text as config, l.lanname as lang, p.provolatile as volatility,
+              pg_get_userbyid(p.proowner) as owner,
+              has_function_privilege('anon', p.oid, 'execute') as anon_x,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth_x,
+              has_function_privilege('service_role', p.oid, 'execute') as svc_x,
+              exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0) as public_x,
+              p.prosrc as src
+       from pg_proc p join pg_language l on l.oid = p.prolang
+       where p.oid = to_regprocedure('public.driver_calendar_jobs(date,date)')`,
+    );
+    // Before migration 20261208000000 is applied there is nothing to check.
+    if (rows.length === 0) return;
+    const { src, ...meta } = rows[0];
+    expect(meta).toEqual({
+      definer: true,
+      config: "{search_path=public}",
+      lang: "plpgsql",
+      volatility: "s",
+      owner: "postgres",
+      anon_x: false,
+      auth_x: true,
+      svc_x: false,
+      public_x: false,
+    });
+    // Refuses anyone who is neither staff nor an ACTIVE driver, and NULLs the
+    // hidden columns unless the row is the caller's own (or the caller is staff).
+    expect(src).toMatch(/d\.profile_id = auth\.uid\(\)\s+and d\.active/);
+    expect(src).toContain("v_admin := public.is_staff();");
+    for (const col of ["b.id", "b.status", "b.payment_status", "c.full_name", "c.company_name", "c.phone", "c.email", "b.placement_notes", "b.debris_type"]) {
+      expect(src).toContain(`case when f.full_detail then ${col} end`);
+    }
+  });
+
   it("no un-reviewed SECURITY DEFINER function is executable by anon", async () => {
     const rows = await q<{ fn: string }>(
       `select p.oid::regprocedure::text as fn from pg_proc p
