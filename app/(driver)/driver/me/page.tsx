@@ -15,7 +15,7 @@ export default async function DriverMePage() {
   const theme = getThemeChoice();
 
   return (
-    <div className="flex flex-col gap-4 lg:max-w-md">
+    <div className="flex flex-col gap-4 md:max-w-md">
       <h1 className="text-[22px] font-black leading-tight tracking-[-0.02em]">Me</h1>
 
       <div className="border-2 border-line-strong bg-surface p-4">

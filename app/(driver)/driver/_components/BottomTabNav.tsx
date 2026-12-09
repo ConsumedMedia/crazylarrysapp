@@ -11,6 +11,12 @@ const TABS = [
     icon: "M4 5h16M4 12h16M4 19h16",
   },
   {
+    key: "calendar",
+    label: "Calendar",
+    href: "/driver/calendar",
+    icon: "M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5",
+  },
+  {
     key: "map",
     label: "Map",
     href: "/driver/map",
@@ -42,7 +48,8 @@ export function BottomTabNav() {
           <Link
             key={t.key}
             href={t.href}
-            className={`flex flex-1 flex-col items-center gap-1 py-2.5 text-[11px] font-extrabold tracking-[0.02em] ${
+            aria-current={active ? "page" : undefined}
+            className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-extrabold tracking-[0.02em] ${
               active ? "text-pink" : "text-rail-ink-2"
             }`}
           >
