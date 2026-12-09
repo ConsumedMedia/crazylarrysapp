@@ -11,6 +11,7 @@ import {
   rangeFor,
   shiftAnchor,
   scheduleHref,
+  viewHref,
   rangeTitle,
   fmtLongDay,
   fmtWeekday,
@@ -92,6 +93,16 @@ describe("month edges", () => {
     expect(shiftAnchor("month", "2027-01-05", -1)).toBe("2026-12-01");
   });
 
+  it("every month grid of 2026-2028 spans exactly 42 days (the driver calendar's database limit)", () => {
+    for (let y = 2026; y <= 2028; y++) {
+      for (let m = 1; m <= 12; m++) {
+        const r = rangeFor("month", `${y}-${String(m).padStart(2, "0")}-15`);
+        const span = (Date.UTC(+r.to.slice(0, 4), +r.to.slice(5, 7) - 1, +r.to.slice(8, 10)) - Date.UTC(+r.from.slice(0, 4), +r.from.slice(5, 7) - 1, +r.from.slice(8, 10))) / 86_400_000 + 1;
+        expect(span, `${y}-${m}`).toBe(42);
+      }
+    }
+  });
+
   it("the month grid holds the right month for every anchor of the year (no UTC drift)", () => {
     for (let m = 0; m < 12; m++) {
       const anchor = `2026-${String(m + 1).padStart(2, "0")}-01`;
@@ -128,6 +139,20 @@ describe("week edges", () => {
     expect(new Set(r.days).size).toBe(7);
   });
 
+  it("the 2027 daylight saving weeks (Sun Mar 14 and Sun Nov 7) are seven distinct days, and stepping across them lands a week away", () => {
+    const spring = rangeFor("week", "2027-03-17");
+    expect(spring.days).toEqual(["2027-03-14", "2027-03-15", "2027-03-16", "2027-03-17", "2027-03-18", "2027-03-19", "2027-03-20"]);
+    const fall = rangeFor("week", "2027-11-07");
+    expect(fall.days).toEqual(["2027-11-07", "2027-11-08", "2027-11-09", "2027-11-10", "2027-11-11", "2027-11-12", "2027-11-13"]);
+    expect(shiftAnchor("week", "2027-03-10", 1)).toBe("2027-03-17");
+    expect(shiftAnchor("week", "2027-11-10", -1)).toBe("2027-11-03");
+    expect(rangeFor("week", shiftAnchor("week", "2027-11-07", -1)).days).toEqual(["2027-10-31", "2027-11-01", "2027-11-02", "2027-11-03", "2027-11-04", "2027-11-05", "2027-11-06"]);
+  });
+
+  it("a week across a month end", () => {
+    expect(rangeFor("week", "2027-03-01").days).toEqual(["2027-02-28", "2027-03-01", "2027-03-02", "2027-03-03", "2027-03-04", "2027-03-05", "2027-03-06"]);
+  });
+
   it("the yard's today during the fall-back hour is still Nov 1 and its week is Nov 1-7", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-01T05:30:00.000Z")); // 1:30 AM EDT/EST (the repeated hour)
@@ -148,6 +173,11 @@ describe("links and labels", () => {
   it("keeps the view and date in the URL", () => {
     expect(scheduleHref("day", "2026-12-01")).toBe("/schedule?view=day&date=2026-12-01");
     expect(scheduleHref("month")).toBe("/schedule?view=month");
+  });
+
+  it("viewHref: any base, view then date then extra parameters", () => {
+    expect(viewHref("/driver/calendar", "week", "2026-12-08", { who: "mine" })).toBe("/driver/calendar?view=week&date=2026-12-08&who=mine");
+    expect(viewHref("/driver/calendar", "day", undefined, { who: "all" })).toBe("/driver/calendar?view=day&who=all");
   });
 
   it("formats a calendar day without shifting it", () => {

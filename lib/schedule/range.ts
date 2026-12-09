@@ -71,10 +71,19 @@ export function shiftAnchor(view: ScheduleView, anchor: string, dir: -1 | 1): st
   return ymd(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + dir, 1)));
 }
 
-export function scheduleHref(view: ScheduleView, date?: string): string {
+/**
+ * A calendar URL under `base` with the view, the anchor date (left out for
+ * "today") and any extra parameters, in that order.
+ */
+export function viewHref(base: string, view: ScheduleView, date?: string, extra?: Record<string, string>): string {
   const p = new URLSearchParams({ view });
   if (date) p.set("date", date);
-  return `/schedule?${p.toString()}`;
+  for (const [k, v] of Object.entries(extra ?? {})) p.set(k, v);
+  return `${base}?${p.toString()}`;
+}
+
+export function scheduleHref(view: ScheduleView, date?: string): string {
+  return viewHref("/schedule", view, date);
 }
 
 const DAY_FMT = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -122,7 +131,10 @@ export interface ScheduleDriver {
 }
 
 /** Deliveries and pickups per day. Cancelled jobs or bookings never count. */
-export function countsByDay(jobs: ScheduleJob[]): Map<string, { deliveries: number; pickups: number }> {
+/** The fields countsByDay reads (the admin ScheduleJob and the driver calendar's job both fit). */
+export type CountableJob = Pick<ScheduleJob, "type" | "status" | "scheduled_date"> & { booking_status: string | null };
+
+export function countsByDay(jobs: CountableJob[]): Map<string, { deliveries: number; pickups: number }> {
   const out = new Map<string, { deliveries: number; pickups: number }>();
   for (const j of jobs) {
     if (j.status === "cancelled" || j.booking_status === "cancelled") continue;
@@ -135,7 +147,9 @@ export function countsByDay(jobs: ScheduleJob[]): Map<string, { deliveries: numb
 }
 
 /** Stops in route order; unordered stops after, deliveries before pickups. */
-export function byRoute(a: ScheduleJob, b: ScheduleJob): number {
+export type RoutableJob = Pick<ScheduleJob, "id" | "type" | "route_order">;
+
+export function byRoute(a: RoutableJob, b: RoutableJob): number {
   const ra = a.route_order ?? Number.MAX_SAFE_INTEGER;
   const rb = b.route_order ?? Number.MAX_SAFE_INTEGER;
   if (ra !== rb) return ra - rb;

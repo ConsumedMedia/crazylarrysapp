@@ -35,6 +35,14 @@ describe("driver header", () => {
     expect(hasStaffRole).toHaveBeenCalledWith("p-1");
     expect(html).toContain("left today");
   });
+  it("width: phone column, widened from 768px, capped at tablet width (never full desktop)", async () => {
+    staff = false;
+    const html = await render();
+    const outer = html.match(/^<div class="([^"]*)"/)![1].split(" ");
+    expect(outer).toEqual(expect.arrayContaining(["mx-auto", "max-w-md", "md:max-w-5xl", "lg:max-w-6xl"]));
+    expect(outer.filter((c) => /max-w/.test(c))).toEqual(["max-w-md", "md:max-w-5xl", "lg:max-w-6xl"]);
+    expect(html).toContain('href="/driver/calendar"');
+  });
   it("plain driver: no 'Admin view'", async () => {
     staff = false;
     const html = await render();
