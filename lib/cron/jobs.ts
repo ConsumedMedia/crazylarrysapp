@@ -10,7 +10,7 @@ import {
 } from "@/lib/notifications/notify";
 import { payLinkTokenKey } from "@/lib/pay-links/token";
 import { getValidAccessToken } from "@/lib/quickbooks/tokens";
-import { yardToday, yardTomorrow } from "@/lib/time/yard";
+import { yardMidnight, yardToday, yardTomorrow } from "@/lib/time/yard";
 import { syncInvoiceForBooking } from "@/lib/quickbooks/invoices";
 import {
   reconcileInvoicePayments,
@@ -89,9 +89,14 @@ export async function runReminders(): Promise<{
   if (deliveries.error) out.errors.push(`deliveries: ${deliveries.error.message}`);
   if (pickups.error) out.errors.push(`pickups: ${pickups.error.message}`);
 
+  // A re-run on the same yard day sends nothing twice. Only reminders sent
+  // since the yard's midnight count: one sent yesterday was for the old date
+  // of a booking that has since been moved, and must not hold back this one.
+  const since = yardMidnight(yardToday());
+
   for (const row of deliveries.data ?? []) {
     const id = row.id as string;
-    if (await alreadyNotified(id, "delivery_reminder")) {
+    if (await alreadyNotified(id, "delivery_reminder", { since })) {
       out.delivery_reminders.skipped++;
       continue;
     }
@@ -101,7 +106,7 @@ export async function runReminders(): Promise<{
 
   for (const row of pickups.data ?? []) {
     const id = row.id as string;
-    if (await alreadyNotified(id, "pickup_reminder")) {
+    if (await alreadyNotified(id, "pickup_reminder", { since })) {
       out.pickup_reminders.skipped++;
       continue;
     }
