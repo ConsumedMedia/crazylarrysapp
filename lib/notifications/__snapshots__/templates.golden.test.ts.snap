@@ -52,6 +52,58 @@ We'll text you the morning before delivery and again before pickup.",
 }
 `;
 
+exports[`notification templates: golden output for ordinary values > bookingMoved earlier, 5 days, apostrophe 1`] = `
+{
+  "email": {
+    "html": "<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;padding:24px">
+<tr><td style="font:800 18px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#e5006d;padding-bottom:12px">Crazy Larry's Dumpsters</td></tr>
+<tr><td style="font:700 16px/1.3 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a;padding-bottom:8px">Your delivery has moved</td></tr>
+<tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a">Hi Pat O&#39;Neil &amp; Co,</td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a">Your <strong>10 yd</strong> dumpster rental has new dates.</td></tr><tr><td style="height:12px"></td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a"><strong>New delivery:</strong> Wed, Dec 30</td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a"><strong>New pickup:</strong> Mon, Jan 4</td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a"><strong>Address:</strong> 1 O&#39;Hara Rd &amp; 2nd, Columbus, OH 43004</td></tr><tr><td style="height:12px"></td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a">Previously: delivery Mon, Jan 4, pickup Sat, Jan 9.</td></tr>
+<tr><td style="height:16px"></td></tr>
+<tr><td style="font:12px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#8a8a8a">Questions? Call (614) 555-0142.</td></tr>
+</table>",
+    "subject": "Your dumpster delivery has moved — Wed, Dec 30",
+    "text": "Hi Pat O'Neil & Co,
+
+Your 10 yd dumpster rental has new dates.
+New delivery: Wed, Dec 30
+New pickup:   Mon, Jan 4
+Address:      1 O'Hara Rd & 2nd, Columbus, OH 43004
+
+Previously: delivery Mon, Jan 4, pickup Sat, Jan 9.
+
+Questions? Call (614) 555-0142.",
+  },
+  "sms": "Crazy Larry's: your 10 yd dumpster delivery to 1 O'Hara Rd & 2nd, Columbus, OH 43004 has moved. New delivery Wed, Dec 30, pickup Mon, Jan 4 (was Mon, Jan 4 and Sat, Jan 9). Questions? Call (614) 555-0142.",
+}
+`;
+
+exports[`notification templates: golden output for ordinary values > bookingMoved later 1`] = `
+{
+  "email": {
+    "html": "<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;padding:24px">
+<tr><td style="font:800 18px/1.2 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#e5006d;padding-bottom:12px">Crazy Larry's Dumpsters</td></tr>
+<tr><td style="font:700 16px/1.3 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a;padding-bottom:8px">Your delivery has moved</td></tr>
+<tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a">Hi Pat Smith,</td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a">Your <strong>20 yd</strong> dumpster rental has new dates.</td></tr><tr><td style="height:12px"></td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a"><strong>New delivery:</strong> Mon, Nov 16</td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a"><strong>New pickup:</strong> Mon, Nov 23</td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a"><strong>Address:</strong> 1 Test St, Columbus, OH 43004</td></tr><tr><td style="height:12px"></td></tr><tr><td style="padding:2px 0;font:14px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1a1a">Previously: delivery Thu, Nov 12, pickup Thu, Nov 19.</td></tr>
+<tr><td style="height:16px"></td></tr>
+<tr><td style="font:12px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#8a8a8a">Questions? Call (614) 555-0142.</td></tr>
+</table>",
+    "subject": "Your dumpster delivery has moved — Mon, Nov 16",
+    "text": "Hi Pat Smith,
+
+Your 20 yd dumpster rental has new dates.
+New delivery: Mon, Nov 16
+New pickup:   Mon, Nov 23
+Address:      1 Test St, Columbus, OH 43004
+
+Previously: delivery Thu, Nov 12, pickup Thu, Nov 19.
+
+Questions? Call (614) 555-0142.",
+  },
+  "sms": "Crazy Larry's: your 20 yd dumpster delivery to 1 Test St, Columbus, OH 43004 has moved. New delivery Mon, Nov 16, pickup Mon, Nov 23 (was Thu, Nov 12 and Thu, Nov 19). Questions? Call (614) 555-0142.",
+}
+`;
+
 exports[`notification templates: golden output for ordinary values > deliveryComplete 1`] = `
 {
   "email": {

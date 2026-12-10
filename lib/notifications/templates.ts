@@ -107,6 +107,53 @@ export function bookingConfirmation(c: BookingCtx): Rendered {
   };
 }
 
+/**
+ * Staff moved the booking: new delivery date, pickup moved with it. Every
+ * date comes from the saved move (booking_moves), never from the form. Says
+ * nothing about price or payment: a move doesn't change either.
+ */
+export interface BookingMovedCtx {
+  contactName: string;
+  size: string; // "20yd"
+  address: string;
+  oldDeliveryDate: string; // yyyy-mm-dd
+  oldPickupDate: string;
+  newDeliveryDate: string;
+  newPickupDate: string;
+}
+
+export function bookingMoved(c: BookingMovedCtx): Rendered {
+  const size = c.size.replace("yd", " yd");
+  return {
+    sms: text`Crazy Larry's: your ${size} dumpster delivery to ${c.address} has moved. New delivery ${fmtDate(c.newDeliveryDate)}, pickup ${fmtDate(c.newPickupDate)} (was ${fmtDate(c.oldDeliveryDate)} and ${fmtDate(c.oldPickupDate)}). Questions? Call ${YARD_PHONE}.`,
+    email: {
+      subject: text`Your dumpster delivery has moved — ${fmtDate(c.newDeliveryDate)}`,
+      text: [
+        text`Hi ${c.contactName},`,
+        ``,
+        text`Your ${size} dumpster rental has new dates.`,
+        text`New delivery: ${fmtDate(c.newDeliveryDate)}`,
+        text`New pickup:   ${fmtDate(c.newPickupDate)}`,
+        text`Address:      ${c.address}`,
+        ``,
+        text`Previously: delivery ${fmtDate(c.oldDeliveryDate)}, pickup ${fmtDate(c.oldPickupDate)}.`,
+        ``,
+        text`Questions? Call ${YARD_PHONE}.`,
+      ].join("\n"),
+      html: renderEmail(html`Your delivery has moved`, [
+        html`Hi ${c.contactName},`,
+        html`Your <strong>${size}</strong> dumpster rental has new dates.`,
+        BLANK,
+        html`<strong>New delivery:</strong> ${fmtDate(c.newDeliveryDate)}`,
+        html`<strong>New pickup:</strong> ${fmtDate(c.newPickupDate)}`,
+        html`<strong>Address:</strong> ${c.address}`,
+        BLANK,
+        html`Previously: delivery ${fmtDate(c.oldDeliveryDate)}, pickup ${fmtDate(c.oldPickupDate)}.`,
+      ]),
+    },
+  };
+}
+
 export function deliveryReminder(c: BookingCtx): Rendered {
   const size = c.size.replace("yd", " yd");
   return {

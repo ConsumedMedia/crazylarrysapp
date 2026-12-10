@@ -46,6 +46,19 @@ const FIXTURES: Record<string, Fixture<Record<string, unknown>>> = {
     fields: bookingFields,
     render: (p) => T.bookingConfirmation(p),
   }),
+  bookingMoved: fx<Parameters<typeof Templates.bookingMoved>[0]>({
+    base: {
+      contactName: "Pat Smith",
+      size: "20yd",
+      address: "1 Test St, Columbus, OH 43004",
+      oldDeliveryDate: "2026-11-12",
+      oldPickupDate: "2026-11-19",
+      newDeliveryDate: "2026-11-16",
+      newPickupDate: "2026-11-23",
+    },
+    fields: bookingFields,
+    render: (p) => T.bookingMoved(p),
+  }),
   deliveryReminder: fx<Parameters<typeof Templates.deliveryReminder>[0]>({
     base: booking,
     fields: bookingFields,
