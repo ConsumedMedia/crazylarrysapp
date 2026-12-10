@@ -6,6 +6,8 @@ import { prettyPhone } from "@/lib/notifications/phone";
 import { formatYardDateTime } from "@/lib/time/yard";
 import { BRAND_BADGE_CLASS } from "@/lib/design/tokens";
 import { ListenToCall } from "./_components/ListenToCall";
+import { QuoSyncStatusLine, QuoSyncStatusView } from "./_sync/QuoSyncStatusLine";
+import { quoSyncLine } from "@/lib/call-log/sync-status";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Call log · Crazy Larry's" };
@@ -57,9 +59,21 @@ function Caller({ c }: { c: CallTranscriptRow }) {
   );
 }
 
+/**
+ * The "last checked" line is a convenience: anything it throws costs only the
+ * line (shown as "status unavailable"), never the call list.
+ */
+async function syncStatusLine() {
+  try {
+    return await QuoSyncStatusLine();
+  } catch {
+    return <QuoSyncStatusView line={quoSyncLine(null, Date.now(), false)} />;
+  }
+}
+
 export default async function CallLogPage() {
   await requireStaff();
-  const calls = await listCallTranscripts();
+  const [calls, syncLine] = await Promise.all([listCallTranscripts(), syncStatusLine()]);
   const missed = calls.filter((c) => isMissedCall(c.direction, c.call_status)).length;
 
   return (
@@ -72,6 +86,7 @@ export default async function CallLogPage() {
           Calls on the yard&apos;s Quo line. {calls.length} on file
           {missed > 0 && <>, {missed} missed</>}.
         </p>
+        <div className="mt-1.5">{syncLine}</div>
       </div>
 
       <section className="border-2 border-line-strong bg-surface">

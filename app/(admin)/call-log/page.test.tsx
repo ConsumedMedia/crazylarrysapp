@@ -4,9 +4,10 @@
  * 20261028000000_quo_call_log, and this checks the page logic before that is
  * applied.
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CallTranscriptRow } from "@/lib/call-log/queries";
+import type { QuoSyncStatus } from "@/lib/call-log/sync-status";
 
 const base: CallTranscriptRow = {
   id: "r0",
@@ -92,6 +93,79 @@ vi.mock("./_components/ListenToCall", () => ({
   ),
 }));
 vi.mock("@/lib/call-log/queries", () => ({ listCallTranscripts: async () => ROWS }));
+// The "last checked" line renders for real; only its staff read of quo_sync_status is mocked
+// (the line's own cases are in _sync/QuoSyncStatusLine.test.tsx).
+const FRESH: QuoSyncStatus = {
+  last_backfill_at: new Date(Date.now() - 4 * 60_000).toISOString(),
+  last_backfill_ok: true,
+  last_backfill_error: null,
+  last_webhook_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+};
+let readStatus: () => Promise<QuoSyncStatus | null> = async () => FRESH;
+vi.mock("@/lib/call-log/sync-status-server", () => ({ readQuoSyncStatus: () => readStatus() }));
+
+let savedFlag: string | undefined;
+beforeEach(() => {
+  readStatus = async () => FRESH;
+  savedFlag = process.env.CL_QUO_BACKFILL_ENABLED;
+  process.env.CL_QUO_BACKFILL_ENABLED = "1";
+});
+afterEach(() => {
+  if (savedFlag === undefined) delete process.env.CL_QUO_BACKFILL_ENABLED;
+  else process.env.CL_QUO_BACKFILL_ENABLED = savedFlag;
+});
+
+async function pageHtml() {
+  const { default: CallLogPage } = await import("./page");
+  return renderToStaticMarkup(await CallLogPage());
+}
+
+describe("/call-log page: Quo last-checked line", () => {
+  it("shows the line under the heading and the on-file count, above the call list", async () => {
+    const html = await pageHtml();
+    expect(html).toContain('data-testid="quo-sync-status"');
+    expect(html).toContain("Quo: last checked 4 min ago · last call event 3 h ago");
+    expect(html).not.toContain("quo-sync-warning");
+    const heading = html.indexOf("Call log</h1>");
+    const count = html.indexOf("5 on file");
+    const line = html.indexOf('data-testid="quo-sync-status"');
+    const list = html.indexOf("<section");
+    expect(heading).toBeGreaterThan(-1);
+    expect(count).toBeGreaterThan(heading);
+    expect(line).toBeGreaterThan(count);
+    expect(list).toBeGreaterThan(line);
+    // Inside the heading block, straight under the count line.
+    expect(html).toMatch(
+      /Call log<\/h1><p[^>]*>(?:(?!<\/p>)[\s\S])*<\/p><div class="mt-1\.5"><div[^>]*data-testid="quo-sync-status"[\s\S]*?<\/div><\/div><\/div><section/,
+    );
+    // Exactly once, and not inside the list.
+    expect(html.match(/data-testid="quo-sync-status"/g)).toHaveLength(1);
+  });
+
+  it("status unreadable (reader returns null): the line says so and the list still renders", async () => {
+    readStatus = async () => null;
+    const html = await pageHtml();
+    expect(html).toContain("Quo: status unavailable");
+    expect(html).toContain("5 on file, 1 missed");
+    expect(html).toContain("Pat Example");
+    expect(html.match(/Listen to call/g)).toHaveLength(4);
+  });
+
+  it("status read throws: the page still renders the whole list, with the line saying status unavailable", async () => {
+    readStatus = async () => {
+      throw new Error("quo_sync_status exploded");
+    };
+    const html = await pageHtml();
+    expect(html).toContain("Quo: status unavailable");
+    expect(html).toContain('data-testid="quo-sync-warning"');
+    expect(html).not.toContain("exploded");
+    expect(html).toContain("5 on file, 1 missed");
+    expect(html).toContain("Pat Example");
+    expect(html).toContain("Call me back about a pickup.");
+    expect(html.match(/Listen to call/g)).toHaveLength(4);
+    expect(html.indexOf("<section")).toBeGreaterThan(html.indexOf("Quo: status unavailable"));
+  });
+});
 
 describe("/call-log page", () => {
   it("renders caller, customer links, missed highlight, summary, next steps, voicemail and transcript", async () => {
