@@ -49,6 +49,32 @@ describe("notification templates: golden output for ordinary values", () => {
     ["pickupComplete", () => T.pickupComplete({ contactName: "Pat Smith", size: "20yd", address: "1 Test St, Columbus, OH 43004" })],
     ["overdueNotice", () => T.overdueNotice(booking())],
     [
+      "bookingMoved later",
+      () =>
+        T.bookingMoved({
+          contactName: "Pat Smith",
+          size: "20yd",
+          address: "1 Test St, Columbus, OH 43004",
+          oldDeliveryDate: "2026-11-12",
+          oldPickupDate: "2026-11-19",
+          newDeliveryDate: "2026-11-16",
+          newPickupDate: "2026-11-23",
+        }),
+    ],
+    [
+      "bookingMoved earlier, 5 days, apostrophe",
+      () =>
+        T.bookingMoved({
+          contactName: "Pat O'Neil & Co",
+          size: "10yd",
+          address: "1 O'Hara Rd & 2nd, Columbus, OH 43004",
+          oldDeliveryDate: "2027-01-04",
+          oldPickupDate: "2027-01-09",
+          newDeliveryDate: "2026-12-30",
+          newPickupDate: "2027-01-04",
+        }),
+    ],
+    [
       "jobAssigned delivery with notes",
       () =>
         T.jobAssigned({

@@ -328,6 +328,63 @@ export async function notifyBookingConfirmation(bookingId: string): Promise<void
   }
 }
 
+/** The saved move, as staff_move_booking returned it (dates from booking_moves). */
+export interface SavedMove {
+  bookingId: string;
+  oldDeliveryDate: string;
+  oldPickupDate: string;
+  newDeliveryDate: string;
+  newPickupDate: string;
+}
+
+export type BookingMovedNotice =
+  | { sent: true; outcomes: ChannelOutcome[] }
+  /**
+   * Nothing went out. not_found: the booking is gone. booking_changed: its
+   * dates are no longer the move's new dates (moved again, or changed some
+   * other way), so this message would be wrong. error: the send layer threw.
+   */
+  | { sent: false; reason: "not_found" | "booking_changed" | "error" };
+
+/**
+ * "Booking moved" — email, and SMS only with consent (dispatch also checks
+ * the STOP list and the test redirect). The old and new dates come from the
+ * saved move; the booking is read again and must still carry the new dates,
+ * or nothing is sent. Never throws.
+ */
+export async function notifyBookingMoved(move: SavedMove): Promise<BookingMovedNotice> {
+  try {
+    const b = await loadBooking(move.bookingId);
+    if (!b) return { sent: false, reason: "not_found" };
+    if (b.delivery_date !== move.newDeliveryDate || b.pickup_date !== move.newPickupDate) {
+      console.warn(`[notify] booking_moved: ${move.bookingId} no longer has the moved dates; not sent`);
+      return { sent: false, reason: "booking_changed" };
+    }
+    const outcomes = await dispatch({
+      type: "booking_moved",
+      bookingId: move.bookingId,
+      driverId: null,
+      rendered: T.bookingMoved({
+        contactName: b.customer?.full_name ?? "there",
+        size: b.size_requested,
+        address: b.delivery_address,
+        oldDeliveryDate: move.oldDeliveryDate,
+        oldPickupDate: move.oldPickupDate,
+        newDeliveryDate: move.newDeliveryDate,
+        newPickupDate: move.newPickupDate,
+      }),
+      email: b.customer?.email ?? null,
+      phone: b.customer?.phone ?? null,
+      smsConsent: b.customer?.sms_consent ?? false,
+      channels: ["email", "sms"],
+    });
+    return { sent: true, outcomes };
+  } catch (e) {
+    console.error("[notify] booking_moved:", (e as Error).message);
+    return { sent: false, reason: "error" };
+  }
+}
+
 export async function notifyDeliveryReminder(bookingId: string): Promise<void> {
   try {
     const b = await loadBooking(bookingId);
@@ -555,17 +612,20 @@ export async function notifyStaffUnpaidAlert(opts: {
 
 /**
  * True if a notification of this type for this booking was already logged
- * within `withinHours` (any delivery_status). Used by the reminder cron so a
- * re-run doesn't double-send.
+ * within the window (any delivery_status): the last `window` hours, or since
+ * a fixed instant. The reminder cron passes the yard's midnight today, so a
+ * re-run that day doesn't double-send and a reminder for a booking's old
+ * date (before a move) doesn't hold back the one for its new date.
  */
 export async function alreadyNotified(
   bookingId: string,
   type: string,
-  withinHours = 48,
+  /** Hours back from now, or a fixed start (e.g. the yard's midnight today). */
+  window: number | { since: Date } = 48,
 ): Promise<boolean> {
   try {
     const service = createServiceClient();
-    const since = new Date(Date.now() - withinHours * 3600_000).toISOString();
+    const since = (typeof window === "number" ? new Date(Date.now() - window * 3600_000) : window.since).toISOString();
     const { count } = await service
       .from("notifications_log")
       .select("id", { count: "exact", head: true })
