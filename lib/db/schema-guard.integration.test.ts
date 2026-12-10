@@ -467,6 +467,51 @@ describe.skipIf(!RUN)("schema security guard (anon-key exposure invariants)", ()
     }
   });
 
+  it("booking moves (once they exist): staff read the audit table through RLS only; the two staff RPCs DEFINER for authenticated only; the availability helper for no API role", async () => {
+    const t = await q<{ rls: boolean; anon_any: boolean; svc_any: boolean; a_select: boolean; a_write: boolean; policies: string }>(
+      `select c.relrowsecurity as rls,
+              has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as anon_any,
+              has_table_privilege('service_role', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as svc_any,
+              has_table_privilege('authenticated', c.oid, 'SELECT') as a_select,
+              has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as a_write,
+              (select string_agg(policyname || ' ' || cmd || ' ' || roles::text || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, ''), '; ' order by policyname)
+                 from pg_policies where schemaname = 'public' and tablename = 'booking_moves') as policies
+       from pg_class c
+       where c.relnamespace = 'public'::regnamespace and c.relname = 'booking_moves'`,
+    );
+    // Before migration 20261210000000 is applied there is nothing to check.
+    if (t.length === 0) return;
+    expect(t).toEqual([
+      {
+        rls: true,
+        anon_any: false,
+        svc_any: false,
+        a_select: true,
+        a_write: false,
+        policies: "booking_moves: staff read SELECT {authenticated} is_staff() ",
+      },
+    ]);
+
+    const fns = await q<{ fn: string; definer: boolean; config: string | null; anon_x: boolean; auth_x: boolean; svc_x: boolean; public_x: boolean; staff_check: boolean }>(
+      `select p.oid::regprocedure::text as fn, p.prosecdef as definer, p.proconfig::text as config,
+              has_function_privilege('anon', p.oid, 'execute') as anon_x,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth_x,
+              has_function_privilege('service_role', p.oid, 'execute') as svc_x,
+              exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0) as public_x,
+              p.prosrc ~ 'is null or not public\\.is_staff\\(\\) then' as staff_check
+       from pg_proc p
+       where p.pronamespace = 'public'::regnamespace
+         and p.proname in ('staff_move_booking', 'booking_move_availability', '_size_availability_excluding')
+       order by 1`,
+    );
+    const base = { config: "{search_path=public}", anon_x: false, svc_x: false, public_x: false };
+    expect(fns).toEqual([
+      { fn: "_size_availability_excluding(dumpster_size,date,date,integer,uuid)", ...base, definer: false, auth_x: false, staff_check: false },
+      { fn: "booking_move_availability(uuid,date,date)", ...base, definer: true, auth_x: true, staff_check: true },
+      { fn: "staff_move_booking(uuid,date,date,text,boolean,uuid,uuid,text)", ...base, definer: true, auth_x: true, staff_check: true },
+    ]);
+  });
+
   it("no un-reviewed SECURITY DEFINER function is executable by anon", async () => {
     const rows = await q<{ fn: string }>(
       `select p.oid::regprocedure::text as fn from pg_proc p
