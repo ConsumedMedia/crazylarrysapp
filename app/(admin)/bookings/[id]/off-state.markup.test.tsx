@@ -26,6 +26,9 @@ vi.mock("../actions", () => ({
 }));
 // Added with commit 3 (booking-page pay-link panel): switch OFF, no links.
 vi.mock("./pay-link-actions", () => ({ resendPayLinkAction: vi.fn() }));
+vi.mock("./move-actions", () => ({ moveBookingAction: vi.fn(), approveAndMoveAction: vi.fn(), moveAvailabilityAction: vi.fn() }));
+// Added with the Move panel: no earlier moves, no driver name to look up.
+vi.mock("@/lib/bookings/move", () => ({ listBookingMoves: async () => [], getDriverName: async () => null }));
 vi.mock("@/lib/pay-links/settings", () => ({ getPayLinkSettings: async () => ({ enabled: false }) }));
 vi.mock("@/lib/pay-links/booking-state", () => ({
   getPayLinkState: async () => ({ active: null, links: [], remindersSent: 0, lastReminderAt: null, deliveries: [] }),

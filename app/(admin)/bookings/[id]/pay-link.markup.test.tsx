@@ -24,6 +24,9 @@ vi.mock("../actions", () => ({
   checkPaymentAction: vi.fn(),
 }));
 vi.mock("./pay-link-actions", () => ({ resendPayLinkAction: vi.fn() }));
+vi.mock("./move-actions", () => ({ moveBookingAction: vi.fn(), approveAndMoveAction: vi.fn(), moveAvailabilityAction: vi.fn() }));
+// Added with the Move panel: no earlier moves, no driver name to look up.
+vi.mock("@/lib/bookings/move", () => ({ listBookingMoves: async () => [], getDriverName: async () => null }));
 vi.mock("../../requests/_components/ResolveRequestForm", () => ({ ResolveRequestForm: () => null }));
 vi.mock("@/lib/bookings/change-requests", () => ({ listChangeRequestsForBooking: async () => [] }));
 vi.mock("@/lib/bookings/pricing", () => ({ getPricingConfig: async () => ({ settings: { driveway_fee_rate: 50 } }) }));
