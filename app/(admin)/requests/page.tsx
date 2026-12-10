@@ -61,7 +61,15 @@ export default async function RequestsPage() {
                   )}
                   <div className="mt-1 text-ink-2">&ldquo;{r.reason}&rdquo;</div>
                 </div>
-                <ResolveRequestForm id={r.id} bookingId={r.booking_id} />
+                <ResolveRequestForm
+                  id={r.id}
+                  bookingId={r.booking_id}
+                  move={{
+                    currentDeliveryDate: r.booking_delivery_date,
+                    currentPickupDate: r.booking_pickup_date,
+                    requestedDeliveryDate: r.requested_delivery_date,
+                  }}
+                />
               </div>
             </li>
           ))}

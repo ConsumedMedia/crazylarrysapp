@@ -40,6 +40,9 @@ vi.mock("./bookings/actions", () => ({
   checkPaymentAction: vi.fn(),
 }));
 vi.mock("./bookings/[id]/pay-link-actions", () => ({ resendPayLinkAction: vi.fn() }));
+vi.mock("./bookings/[id]/move-actions", () => ({ moveBookingAction: vi.fn(), approveAndMoveAction: vi.fn(), moveAvailabilityAction: vi.fn() }));
+// Added with the Move panel: no earlier moves, no driver name to look up.
+vi.mock("@/lib/bookings/move", () => ({ listBookingMoves: async () => [], getDriverName: async () => null }));
 vi.mock("./requests/_components/ResolveRequestForm", () => ({ ResolveRequestForm: () => null }));
 vi.mock("@/lib/availability/blocks", () => ({ listBlocks: async () => [] }));
 vi.mock("@/lib/bookings/change-requests", () => ({ listChangeRequestsForBooking: async () => [] }));

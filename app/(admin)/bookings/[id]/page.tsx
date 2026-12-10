@@ -13,6 +13,9 @@ import { PayLinkPanel } from "./_components/PayLinkPanel";
 import { getPayLinkSettings } from "@/lib/pay-links/settings";
 import { getPayLinkState } from "@/lib/pay-links/booking-state";
 import { ResolveRequestForm } from "../../requests/_components/ResolveRequestForm";
+import { MoveBookingPanel } from "./_components/MoveBookingPanel";
+import { getDriverName, listBookingMoves } from "@/lib/bookings/move";
+import { movability } from "@/lib/bookings/move-shared";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +58,25 @@ export default async function BookingDetailPage({
   // Shown while a link is live (on or off — it stays payable), or while pay
   // links are on. Off with no live link: the page is exactly as before.
   const showPayLink = !!payLink.active || payLinksOn;
+
+  // Moving the booking (new delivery date, pickup moves with it).
+  const today = yardToday();
+  const deliveryJob =
+    jobs.find((j) => j.type === "delivery" && (j.status === "unassigned" || j.status === "assigned")) ?? null;
+  const [moves, deliveryDriverName] = await Promise.all([
+    listBookingMoves(booking.id),
+    deliveryJob?.driver_id ? getDriverName(deliveryJob.driver_id) : Promise.resolve(null),
+  ]);
+  const canMove = movability(
+    { status: booking.status, deliveryDate: booking.delivery_date, pickupDate: booking.pickup_date, jobs },
+    today,
+  );
+  const showMove = booking.status === "confirmed" || moves.length > 0;
+  const moveContext = {
+    livePayLink: !!payLink.active,
+    invoiceId: invoice?.quickbooks_invoice_id ?? null,
+    blockedReason: canMove.movable ? null : canMove.reason,
+  };
 
   const qboSyncNote = invoice?.quickbooks_invoice_id
     ? ` · QBO inv ${invoice.quickbooks_invoice_id}`
@@ -106,7 +128,7 @@ export default async function BookingDetailPage({
         </span>
       </div>
 
-      {isUnpaidDue(booking, yardToday()) && (
+      {isUnpaidDue(booking, today) && (
         <p
           className="border-l-4 border-orange bg-orange-tint px-3 py-2 text-[13px] font-extrabold text-orange-tint-ink"
           data-testid="unpaid-due-banner"
@@ -173,6 +195,22 @@ export default async function BookingDetailPage({
             </dl>
           </section>
 
+          {showMove && (
+            <MoveBookingPanel
+              bookingId={booking.id}
+              deliveryDate={booking.delivery_date}
+              pickupDate={booking.pickup_date}
+              today={today}
+              movable={canMove}
+              hasDriver={!!deliveryJob && (deliveryJob.driver_id !== null || deliveryJob.status === "assigned")}
+              driverName={deliveryDriverName}
+              unitNumber={booking.dumpster_id ? dumpsterUnitNumber : null}
+              livePayLink={moveContext.livePayLink}
+              invoiceId={moveContext.invoiceId}
+              moves={moves}
+            />
+          )}
+
           <section className="border-2 border-line-strong bg-surface">
             <div className="border-b-2 border-line-strong px-4 py-2.5 text-[11px] font-extrabold uppercase tracking-[0.16em]">
               Contact
@@ -226,7 +264,16 @@ export default async function BookingDetailPage({
                     </div>
                     {r.status === "pending" && (
                       <div className="mt-2 max-w-sm">
-                        <ResolveRequestForm id={r.id} bookingId={booking.id} />
+                        <ResolveRequestForm
+                          id={r.id}
+                          bookingId={booking.id}
+                          move={{
+                            currentDeliveryDate: booking.delivery_date,
+                            currentPickupDate: booking.pickup_date,
+                            requestedDeliveryDate: r.requested_delivery_date,
+                            ...moveContext,
+                          }}
+                        />
                       </div>
                     )}
                   </li>
