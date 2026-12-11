@@ -115,7 +115,7 @@ export function MoveBookingPanel(p: MoveBookingPanelProps) {
               </p>
             )}
             <div className="flex gap-2">
-              <button type="button" onClick={review} className="bg-ink px-3 py-2 text-[12px] font-extrabold text-white hover:bg-ink-2">
+              <button type="button" onClick={review} className="bg-ink px-3 py-2 text-[12px] font-extrabold text-surface hover:bg-ink-2 disabled:opacity-60">
                 Review move
               </button>
               <button type="button" onClick={() => setPhase("closed")} className="border-2 border-line px-3 py-2 text-[12px] font-extrabold hover:bg-tint">
