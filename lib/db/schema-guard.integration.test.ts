@@ -459,6 +459,86 @@ describe.skipIf(!RUN)("schema security guard (anon-key exposure invariants)", ()
     ]);
   });
 
+  it("call transcript retention (once it exists): staff read both tables through RLS, owners update one column, history written by trigger only; the rule INVOKER for authenticated + service_role, preview for authenticated, batch purge for service_role, triggers for no API role; nothing for anon", async () => {
+    const t = await q<{ t: string; rls: boolean; anon_any: boolean; a_select: boolean; a_write: boolean; s_select: boolean; s_write: boolean; policies: string }>(
+      `select c.relname as t, c.relrowsecurity as rls,
+              has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as anon_any,
+              has_table_privilege('authenticated', c.oid, 'SELECT') as a_select,
+              has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as a_write,
+              has_table_privilege('service_role', c.oid, 'SELECT') as s_select,
+              has_table_privilege('service_role', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as s_write,
+              (select string_agg(policyname || ' ' || cmd || ' ' || roles::text || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, ''), '; ' order by policyname)
+                 from pg_policies where schemaname = 'public' and tablename = c.relname) as policies
+       from pg_class c
+       where c.relnamespace = 'public'::regnamespace and c.relname in ('cl_call_log_settings', 'cl_call_log_settings_changes')
+       order by 1`,
+    );
+    // Before migration 20261211000000 is applied there is nothing to check.
+    if (t.length === 0) return;
+    expect(t).toEqual([
+      {
+        t: "cl_call_log_settings",
+        rls: true,
+        anon_any: false,
+        a_select: true,
+        a_write: false,
+        s_select: true,
+        s_write: false,
+        policies:
+          "cl_call_log_settings: owner update UPDATE {authenticated} is_owner() is_owner(); cl_call_log_settings: staff read SELECT {authenticated} is_staff() ",
+      },
+      {
+        t: "cl_call_log_settings_changes",
+        rls: true,
+        anon_any: false,
+        a_select: true,
+        a_write: false,
+        s_select: false,
+        s_write: false,
+        policies: "cl_call_log_settings_changes: staff read SELECT {authenticated} is_staff() ",
+      },
+    ]);
+
+    const cols = await q<{ col: string }>(
+      `select a.attname as col from pg_attribute a
+       where a.attrelid = 'public.cl_call_log_settings'::regclass and a.attnum > 0 and not a.attisdropped
+         and has_column_privilege('authenticated', a.attrelid, a.attname, 'UPDATE')`,
+    );
+    expect(cols).toEqual([{ col: "transcript_retention_days" }]);
+
+    const fns = await q<{ fn: string; definer: boolean; config: string | null; anon_x: boolean; auth_x: boolean; svc_x: boolean; public_x: boolean }>(
+      `select p.oid::regprocedure::text as fn, p.prosecdef as definer, p.proconfig::text as config,
+              has_function_privilege('anon', p.oid, 'execute') as anon_x,
+              has_function_privilege('authenticated', p.oid, 'execute') as auth_x,
+              has_function_privilege('service_role', p.oid, 'execute') as svc_x,
+              exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee = 0) as public_x
+       from pg_proc p
+       where p.pronamespace = 'public'::regnamespace
+         and p.proname in ('call_transcript_retention_days', 'call_older_than_days', 'call_transcript_due', 'call_past_retention',
+                           'call_transcript_retention_preview', 'purge_call_transcripts_due', '_stamp_call_log_settings', '_log_call_log_settings_change')
+       order by 1`,
+    );
+    const f = (fn: string, definer: boolean, auth_x: boolean, svc_x: boolean) => ({
+      fn,
+      definer,
+      config: "{search_path=public}",
+      anon_x: false,
+      auth_x,
+      svc_x,
+      public_x: false,
+    });
+    expect(fns).toEqual([
+      f("_log_call_log_settings_change()", true, false, false),
+      f("_stamp_call_log_settings()", false, false, false),
+      f("call_older_than_days(timestamp with time zone,timestamp with time zone,integer)", false, true, true),
+      f("call_past_retention(call_transcripts)", false, true, true),
+      f("call_transcript_due(call_transcripts,integer)", false, true, true),
+      f("call_transcript_retention_days()", false, true, true),
+      f("call_transcript_retention_preview(integer)", false, true, false),
+      f("purge_call_transcripts_due(integer)", false, false, true),
+    ]);
+  });
+
   it("no un-reviewed SECURITY DEFINER function is executable by anon", async () => {
     const rows = await q<{ fn: string }>(
       `select p.oid::regprocedure::text as fn from pg_proc p
