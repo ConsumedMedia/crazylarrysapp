@@ -47,6 +47,13 @@ const MUTATIONS = [
   ["refusal hidden in review", PN, "            {state.error && (\n              <p className=\"text-[12px] font-semibold text-orange-tint-ink\" role=\"alert\">", "            {false && (\n              <p className=\"text-[12px] font-semibold text-orange-tint-ink\" role=\"alert\">", T.panel],
   ["history hides the reason", PN, "<div className=\"text-ink-2\">Reason: {m.reason}</div>", "", T.panel],
   ["history says notified when not", PN, "{m.notifyCustomer ? \" · customer notified\" : \" · customer not notified\"}", "{\" · customer notified\"}", T.panel],
+  // panel: button colours (bg-ink is near-white in dark, so its text must be text-surface)
+  ["Review move: white text on ink", PN, "font-extrabold text-surface hover:bg-ink-2 disabled:opacity-60", "font-extrabold text-white hover:bg-ink-2 disabled:opacity-60", T.panel],
+  ["Review move: no disabled look", PN, "text-surface hover:bg-ink-2 disabled:opacity-60\"", "text-surface hover:bg-ink-2\"", T.panel],
+  ["Review move: disabled", PN, "<button type=\"button\" onClick={review} className", "<button type=\"button\" disabled onClick={review} className", T.panel],
+  ["Confirm move: no disabled look", PN, "hover:bg-pink-700 disabled:opacity-60", "hover:bg-pink-700", T.panel],
+  ["Cancel: border dropped", PN, "onClick={() => setPhase(\"closed\")} className=\"border-2 border-line px-3", "onClick={() => setPhase(\"closed\")} className=\"px-3", T.panel],
+  ["Back: white text", PN, "onClick={() => setPhase(\"pick\")} className=\"border-2 border-line px-3 py-2 text-[12px] font-extrabold", "onClick={() => setPhase(\"pick\")} className=\"bg-ink border-2 border-line px-3 py-2 text-[12px] font-extrabold text-white", T.panel],
   // outcome
   ["outcome: notify-off line missing", OC, "  if (!result.notifyCustomer) return [\"Customer not notified: Notify the customer was off.\"];\n", "", T.outcome],
   ["outcome: channel lines missing", OC, "return notice.outcomes.map((o) => `Customer message · ${outcomeLine(o)}`);", "return [];", T.outcome],

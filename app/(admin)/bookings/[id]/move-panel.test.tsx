@@ -336,3 +336,51 @@ describe("Move panel: result and history", () => {
     expect(m.hasButton("Move to another date")).toBe(false);
   });
 });
+
+describe("Move panel: button colours in both themes", () => {
+  // bg-ink is near-black in light and near-white in dark, so text on it must be
+  // text-surface (flips with it), never text-white (white on near-white in dark).
+  // Disabled looks like every other button in the app: the same colours at 60%.
+  const cls = (m: M, label: string) => String(m.button(label).props.className).split(/\s+/);
+
+  it("Review move: ink with surface text, dimmed when disabled", async () => {
+    const m = await open();
+    const c = cls(m, "Review move");
+    expect(c).toEqual(expect.arrayContaining(["bg-ink", "text-surface", "hover:bg-ink-2", "disabled:opacity-60"]));
+    expect(c).not.toContain("text-white");
+    expect(m.button("Review move").props.disabled).toBeFalsy(); // never disabled: Review explains what's missing instead
+  });
+
+  it("Move to another date, Cancel and Back: outlined, text inherits ink", async () => {
+    const closed = mount(() => createElement(MoveBookingPanel, PROPS));
+    const moveCls = cls(closed, "Move to another date");
+    expect(moveCls).toEqual(expect.arrayContaining(["border-2", "border-ink"]));
+    const m = await open();
+    expect(cls(m, "Cancel")).toEqual(expect.arrayContaining(["border-2", "border-line"]));
+    pick(m, "2026-12-17");
+    setReason(m, "Customer asked");
+    m.click("Review move");
+    expect(cls(m, "Back")).toEqual(expect.arrayContaining(["border-2", "border-line"]));
+    for (const c of [moveCls, cls(m, "Back")]) expect(c.some((x) => x.startsWith("text-white"))).toBe(false);
+  });
+
+  it("Confirm move: pink with white text (pink is the same in both themes), dimmed when disabled", async () => {
+    const m = await open();
+    pick(m, "2026-12-17");
+    setReason(m, "Customer asked");
+    m.click("Review move");
+    expect(cls(m, "Confirm move")).toEqual(expect.arrayContaining(["bg-pink", "text-white", "disabled:opacity-60"]));
+  });
+
+  it("nothing in the panel puts white text on ink", async () => {
+    const m = await open();
+    pick(m, "2026-12-17");
+    setReason(m, "Customer asked");
+    const pickHosts = m.hosts();
+    m.click("Review move");
+    for (const h of [...pickHosts, ...m.hosts()]) {
+      const c = String(h.props.className ?? "").split(/\s+/);
+      if (c.includes("bg-ink")) expect(c, h.text).not.toContain("text-white");
+    }
+  });
+});
