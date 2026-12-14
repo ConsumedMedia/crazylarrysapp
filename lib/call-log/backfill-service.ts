@@ -19,6 +19,11 @@ export function serviceBackfillDeps(service: Pick<SupabaseClient, "from" | "rpc"
   return {
     client: createQuoClient({ key, maxRequests: BACKFILL_MAX_REQUESTS, minIntervalMs: 200 }),
     now: () => Date.now(),
+    retentionDays: async () => {
+      const { data, error } = await service.rpc("call_transcript_retention_days");
+      if (error) throw new BackfillDbError(error.code ?? "retention_failed");
+      return data as number;
+    },
     readRows: async (ids) => {
       const { data, error } = await service.from("call_transcripts").select(EXISTING_ROW_COLUMNS).in("quo_call_id", ids);
       if (error) throw new BackfillDbError(error.code ?? "select_failed");

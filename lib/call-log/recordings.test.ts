@@ -43,7 +43,7 @@ function setup(over: Partial<RecordingDeps> & { recordings?: QuoRecording[]; quo
   };
   const deps: RecordingDeps = {
     assertStaff: async () => ({}),
-    quoCallIdFor: async (id) => (id === ROW ? CALL : null),
+    callFor: async (id) => (id === ROW ? { quoCallId: CALL, pastRetention: false } : null),
     quoKey: () => "QUO-KEY-123",
     quoClient: client,
     fetch: async (url, init) => {
@@ -86,8 +86,8 @@ describe("who can ask", () => {
     expect(s.fetched).toEqual([]);
   });
   it("a malformed row id: 400 before any lookup", async () => {
-    const lookup = vi.fn(async () => CALL);
-    const s = setup({ quoCallIdFor: lookup });
+    const lookup = vi.fn(async () => ({ quoCallId: CALL, pastRetention: false }));
+    const s = setup({ callFor: lookup });
     for (const id of ["", "x", "../../calls", `${ROW}/x`, "AC123"]) {
       expect(await codeOf(listRecordingParts(id, s.deps))).toBe("bad_id 400");
     }
@@ -98,6 +98,17 @@ describe("who can ask", () => {
     const s = setup();
     expect(await codeOf(listRecordingParts("22222222-2222-4222-8222-222222222222", s.deps))).toBe("no_call 404");
     expect(s.quoPaths).toEqual([]);
+  });
+  it("a call past retention: 410 before the Quo key is read, Quo is asked or anything is fetched", async () => {
+    const quoKey = vi.fn(() => "QUO-KEY-123");
+    const s = setup({ callFor: async () => ({ quoCallId: CALL, pastRetention: true }), quoKey });
+    expect(await codeOf(listRecordingParts(ROW, s.deps))).toBe("past_retention 410");
+    expect(await codeOf(streamRecordingPart(ROW, "0", "bytes=0-", s.deps))).toBe("past_retention 410");
+    expect(quoKey).not.toHaveBeenCalled();
+    expect(s.keysUsed).toEqual([]);
+    expect(s.quoPaths).toEqual([]);
+    expect(s.fetched).toEqual([]);
+    expect(recordingErrorMessage("past_retention")).toBe("This call is older than the transcript retention period, so it can't be played here.");
   });
   it("no Quo key on this site: 503", async () => {
     const s = setup({ quoKey: () => null });

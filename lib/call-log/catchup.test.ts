@@ -205,3 +205,14 @@ describe("catch-up run", () => {
     expect(c.writes).toEqual([]);
   });
 });
+
+describe("retention", () => {
+  it("passes the real retention reader through, so a catch-up never reaches past the setting", async () => {
+    const reader = async () => 45;
+    const c = catchupDeps({ ...realDeps(fakeQuo([], {}), fakeDb()), retentionDays: reader }, "dry-run");
+    expect(c.deps.retentionDays).toBe(reader);
+    const q = fakeQuo([], {});
+    const r = await backfillOnce(catchupDeps({ ...realDeps(q, fakeDb()), retentionDays: async () => 30 }, "dry-run").deps, { lookbackDays: 30 });
+    expect(Date.parse(r.window!.from)).toBe(NOW - 29 * 86_400_000);
+  });
+});

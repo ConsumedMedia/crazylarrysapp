@@ -67,6 +67,7 @@ export function catchupDeps(real: BackfillDeps, mode: CatchupMode): { deps: Back
   const deps: BackfillDeps = {
     client: real.client,
     now: real.now,
+    retentionDays: real.retentionDays,
     readRows: async (ids) => {
       const rows = await real.readRows(ids);
       rows.forEach((_row, id) => existing.add(id));

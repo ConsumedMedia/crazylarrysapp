@@ -11,11 +11,13 @@ let selectError: { code: string } | null = null;
 let rpcError: { code: string } | null = null;
 let stored: Array<Record<string, unknown>> = [];
 const quoOptions: Array<Record<string, unknown>> = [];
+const ingests = () => rpcCalls.filter(([n]) => n !== "call_transcript_retention_days");
 
 vi.mock("@/lib/supabase/service", () => ({
   createServiceClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
       rpcCalls.push([name, args]);
+      if (name === "call_transcript_retention_days") return { data: 180, error: null };
       return { data: null, error: rpcError };
     },
     from: (table: string) => ({
@@ -90,8 +92,11 @@ describe("runQuoBackfill wiring", () => {
         ids: ["AC1"],
       },
     ]);
-    expect(rpcCalls).toHaveLength(1);
-    const [name, args] = rpcCalls[0];
+    // The retention setting is read once, first; then one ingest.
+    expect(rpcCalls[0]).toEqual(["call_transcript_retention_days", undefined]);
+    expect(rpcCalls.filter(([n]) => n === "call_transcript_retention_days")).toHaveLength(1);
+    expect(ingests()).toHaveLength(1);
+    const [name, args] = ingests()[0];
     expect(name).toBe("ingest_quo_call_event");
     expect(args).toMatchObject({ p_call_id: "AC1", p_source: "backfill" });
     expect(String(args.p_webhook_id)).toMatch(/^backfill:\d{4}-\d{2}-\d{2}$/);
@@ -101,7 +106,7 @@ describe("runQuoBackfill wiring", () => {
     stored = [{ quo_call_id: "AC1", call_status: "completed", transcript_purged_at: "2026-05-01T00:00:00Z" }];
     const { runQuoBackfill } = await import("./jobs");
     expect(await runQuoBackfill()).toMatchObject({ ok: true, written: 0, skipped_purged: 1 });
-    expect(rpcCalls).toEqual([]);
+    expect(ingests()).toEqual([]);
   });
 
   it("database errors come back as ok:false with the code; never thrown", async () => {

@@ -47,6 +47,7 @@ export class RecordingError extends Error {
       | "bad_id"
       | "bad_part"
       | "no_call"
+      | "past_retention"
       | "not_configured"
       | "no_recording"
       | "quo_unavailable"
@@ -84,8 +85,13 @@ export function playableRecordings(list: QuoRecording[]): QuoRecording[] {
 export interface RecordingDeps {
   /** Throws if the caller is not office staff (owner or staff role). */
   assertStaff: () => Promise<unknown>;
-  /** quo_call_id of our call_transcripts row, read with the staff member's own session (RLS). */
-  quoCallIdFor: (rowId: string) => Promise<string | null>;
+  /**
+   * Our call_transcripts row, read with the staff member's own session (RLS):
+   * its quo_call_id, and whether it is past the retention period as the
+   * database computes it (call_past_retention, the same rule as the purge).
+   * null when there is no such row (or it can't be read).
+   */
+  callFor: (rowId: string) => Promise<{ quoCallId: string; pastRetention: boolean } | null>;
   quoKey: () => string | null;
   quoClient: (key: string) => QuoClient;
   fetch: (url: string, init: { method: string; headers: Record<string, string>; redirect: "manual"; signal?: AbortSignal }) => Promise<Response>;
@@ -98,8 +104,12 @@ async function recordingsFor(rowId: string, deps: RecordingDeps): Promise<QuoRec
     throw new RecordingError("not_staff", 403);
   }
   if (!UUID.test(rowId)) throw new RecordingError("bad_id", 400);
-  const callId = await deps.quoCallIdFor(rowId);
-  if (!callId) throw new RecordingError("no_call", 404);
+  const call = await deps.callFor(rowId);
+  if (!call) throw new RecordingError("no_call", 404);
+  // Past retention: refused here, before the Quo key is read or Quo is asked,
+  // so neither the recording nor its share link is ever fetched.
+  if (call.pastRetention) throw new RecordingError("past_retention", 410);
+  const callId = call.quoCallId;
   const key = deps.quoKey();
   if (!key) throw new RecordingError("not_configured", 503);
   try {
@@ -188,6 +198,8 @@ export function recordingErrorMessage(code: RecordingError["code"]): string {
       return "Only office staff can listen to calls.";
     case "not_configured":
       return "Listening to calls isn't set up on this site.";
+    case "past_retention":
+      return "This call is older than the transcript retention period, so it can't be played here.";
     default:
       return "Couldn't reach Quo for this recording. Try again in a minute.";
   }

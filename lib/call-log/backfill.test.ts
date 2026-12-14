@@ -9,6 +9,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   backfillOnce,
   backfillWindow,
+  backfillRetentionDays,
   existingRowsFrom,
   needsTranscript,
   runBackfill,
@@ -143,10 +144,29 @@ describe("window", () => {
     expect(q2.log[0].query["createdAt[gte]"]).toBe("2026-11-07T12:00:00.000Z");
   });
 
-  it("never reaches past retention − 1 day, whatever the lookback", async () => {
-    vi.doMock("./config", async (orig) => ({ ...(await orig<typeof import("./config")>()), TRANSCRIPT_RETENTION_DAYS: 3, QUO_BACKFILL_LOOKBACK_DAYS: 10 }));
-    const { backfillWindow: w } = await import("./backfill");
-    expect(w(NOW).from).toBe("2026-11-08T12:00:00.000Z"); // now − (3 − 1) days, not now − 10
+  it("never reaches past retention − 1 day, whatever the lookback", () => {
+    expect(backfillWindow(NOW, 10, 3).from).toBe("2026-11-08T12:00:00.000Z"); // now − (3 − 1) days, not now − 10
+    expect(backfillWindow(NOW, 30, 30).from).toBe("2026-10-12T12:00:00.000Z"); // now − 29 days, not now − 30
+  });
+
+  it("backfillOnce reads the retention setting once a run and keeps the window inside it", async () => {
+    const q = fakeQuo([], {});
+    const retentionDays = vi.fn(async () => 30);
+    await backfillOnce({ ...deps(q, fakeDb()), retentionDays }, { lookbackDays: 30 });
+    expect(retentionDays).toHaveBeenCalledTimes(1);
+    expect(q.log[0].query["createdAt[gte]"]).toBe("2026-10-12T12:00:00.000Z"); // now − 29 days
+  });
+
+  it("the setting can't be read (throws) or is invalid: the shortest retention (30) for the run; no setting reader: 180", async () => {
+    expect(await backfillRetentionDays({ retentionDays: async () => 90 })).toBe(90);
+    expect(await backfillRetentionDays({ retentionDays: async () => Promise.reject(new Error("db down")) })).toBe(30);
+    for (const bad of [29, 731, 90.5, NaN, null, "90"]) {
+      expect(await backfillRetentionDays({ retentionDays: async () => bad as unknown as number })).toBe(30);
+    }
+    expect(await backfillRetentionDays({})).toBe(180);
+    const q = fakeQuo([], {});
+    await backfillOnce({ ...deps(q, fakeDb()), retentionDays: async () => Promise.reject(new Error("db down")) }, { lookbackDays: 30 });
+    expect(q.log[0].query["createdAt[gte]"]).toBe("2026-10-12T12:00:00.000Z");
   });
 
   it("the call list asks for the yard line, the window, summary + voicemail, 50 a page", async () => {

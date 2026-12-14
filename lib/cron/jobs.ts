@@ -388,7 +388,8 @@ export async function runQuickbooksSync(): Promise<{
 // --- call transcript purge ------------------------------------------------
 //
 // Off unless CL_CALL_TRANSCRIPT_PURGE_ENABLED=1 (lib/call-log/purge.ts). Blanks
-// transcript text older than TRANSCRIPT_RETENTION_DAYS; never throws.
+// transcript text past the retention setting (cl_call_log_settings, read by the
+// database), 500 at a time, at most 20 batches a run; never throws.
 
 export async function runCallTranscriptPurge(): Promise<PurgeResult> {
   const service = createServiceClient();

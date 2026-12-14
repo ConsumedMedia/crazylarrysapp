@@ -10,10 +10,11 @@ import {
   MIN_TRANSCRIPT_RETENTION_DAYS,
   QUO_BACKFILL_LOOKBACK_DAYS,
   QUO_YARD_PHONE_NUMBER_ID,
-  TRANSCRIPT_RETENTION_DAYS,
+  QUO_CATCHUP_MAX_DAYS,
   readCallLogStage2Flags,
   readQuoApiKey,
 } from "./config";
+import { DEFAULT_TRANSCRIPT_RETENTION_DAYS, MAX_TRANSCRIPT_RETENTION_DAYS } from "./retention-shared";
 
 const ORG = "ORtest123";
 const CARD = "4111 1111 1111 1111";
@@ -156,10 +157,12 @@ describe("REST -> webhook mapper", () => {
 });
 
 describe("stage-2 config", () => {
-  it("retention is at least the database's 30-day floor; the backfill window is shorter than retention", () => {
-    expect(TRANSCRIPT_RETENTION_DAYS).toBeGreaterThanOrEqual(MIN_TRANSCRIPT_RETENTION_DAYS);
+  it("retention: default 180, limits 30 to 730 (the database's range); the backfill window is shorter than the shortest retention", () => {
+    expect(DEFAULT_TRANSCRIPT_RETENTION_DAYS).toBe(180);
     expect(MIN_TRANSCRIPT_RETENTION_DAYS).toBe(30);
-    expect(QUO_BACKFILL_LOOKBACK_DAYS).toBeLessThan(TRANSCRIPT_RETENTION_DAYS);
+    expect(MAX_TRANSCRIPT_RETENTION_DAYS).toBe(730);
+    expect(QUO_BACKFILL_LOOKBACK_DAYS).toBeLessThan(MIN_TRANSCRIPT_RETENTION_DAYS);
+    expect(QUO_CATCHUP_MAX_DAYS).toBeLessThanOrEqual(MIN_TRANSCRIPT_RETENTION_DAYS);
   });
 
   it("the yard line id has Quo's PN shape", () => {

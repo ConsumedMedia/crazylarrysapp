@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logs.push(a.map(String).join(" ")));
   f.deps = {
     assertStaff: async () => ({}),
-    quoCallIdFor: async (id) => (id === ROW ? "ACcall" : null),
+    callFor: async (id) => (id === ROW ? { quoCallId: "ACcall", pastRetention: false } : null),
     quoKey: () => "KEY",
     quoClient: () => ({
       requests: 0,
@@ -60,7 +60,7 @@ describe("GET /call-log/<id>/recordings", () => {
     expect(logs).toEqual(["[call-log recording] list failed: not_staff"]);
   });
   it("an unexpected throw is a 502 with the generic message, logged as a code", async () => {
-    f.deps.quoCallIdFor = async () => {
+    f.deps.callFor = async () => {
       throw new Error(`db down for ${ROW}`);
     };
     const res = await listGET(req(`/call-log/${ROW}/recordings`), { params: { id: ROW } });
@@ -68,6 +68,35 @@ describe("GET /call-log/<id>/recordings", () => {
     expect((await res.json()).message).toBe("Couldn't reach Quo for this recording. Try again in a minute.");
     expect(logs).toEqual(["[call-log recording] list failed: quo_unavailable"]);
     expect(logs.join(" ")).not.toContain(ROW);
+  });
+});
+
+describe("a call past retention", () => {
+  it("both routes answer 410 with a plain message; Quo is never asked and nothing is fetched", async () => {
+    const asked: string[] = [];
+    f.deps.callFor = async () => ({ quoCallId: "ACcall", pastRetention: true });
+    f.deps.quoKey = () => {
+      asked.push("key");
+      return "KEY";
+    };
+    f.deps.quoClient = () => {
+      asked.push("client");
+      throw new Error("Quo must not be asked");
+    };
+    f.deps.fetch = async () => {
+      asked.push("fetch");
+      throw new Error("nothing may be fetched");
+    };
+    const list = await listGET(req(`/call-log/${ROW}/recordings`), { params: { id: ROW } });
+    expect(list.status).toBe(410);
+    expect(await list.json()).toEqual({
+      ok: false,
+      message: "This call is older than the transcript retention period, so it can't be played here.",
+    });
+    const audio = await audioGET(req(`/call-log/${ROW}/recording?part=0`), { params: { id: ROW } });
+    expect(audio.status).toBe(410);
+    expect(asked).toEqual([]);
+    expect(logs.every((l) => l.endsWith("past_retention"))).toBe(true);
   });
 });
 

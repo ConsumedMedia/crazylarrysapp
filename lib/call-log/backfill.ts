@@ -2,7 +2,6 @@ import {
   QUO_BACKFILL_LOOKBACK_DAYS,
   QUO_BACKFILL_SETTLE_MINUTES,
   QUO_YARD_PHONE_NUMBER_ID,
-  TRANSCRIPT_RETENTION_DAYS,
   readCallLogStage2Flags,
   readQuoApiKey,
 } from "./config";
@@ -10,6 +9,7 @@ import { QuoApiError, type QuoClient } from "./quo-api";
 import type { IngestFields, TranscriptSegmentInput } from "./quo-events";
 import { isFinalCall, mapRestCall, mapRestTranscript, type QuoRestCall, type QuoRestTranscript } from "./quo-rest";
 import { yardToday } from "@/lib/time/yard";
+import { DEFAULT_TRANSCRIPT_RETENTION_DAYS, MIN_TRANSCRIPT_RETENTION_DAYS, isValidRetentionDays } from "./retention-shared";
 
 /**
  * Quo backfill (stage 2), every 10 minutes from /api/cron/quo-backfill. Off
@@ -22,6 +22,10 @@ import { yardToday } from "@/lib/time/yard";
  * Window: from the later of (now − lookback, 3 days unless given) and
  * (now − (retention − 1) days), so it never reaches a call the purge may
  * already have emptied, to now − 10 minutes, so Quo has finished processing.
+ * Retention is the owners' setting, read once per run (deps.retentionDays,
+ * call_transcript_retention_days()). If it can't be read the window uses the
+ * shortest allowed retention (30 days), so it still never reaches a call the
+ * purge could have emptied.
  * Calls whose status isn't final are skipped.
  *
  * Per page of calls (GET /calls, newest first, 50 at a time, following
@@ -106,6 +110,12 @@ export interface BackfillDeps {
   /** ingest_quo_call_event(callId, runId, event, 'backfill'). Throws BackfillDbError on failure. */
   ingest(callId: string, runId: string, event: BackfillEvent): Promise<void>;
   now(): number;
+  /**
+   * The retention setting (call_transcript_retention_days()). Optional: without
+   * it the default (180) applies. A throw or an invalid answer means the
+   * shortest allowed retention (30) for this run.
+   */
+  retentionDays?(): Promise<number>;
 }
 
 export class BackfillDbError extends Error {
@@ -153,8 +163,9 @@ const emptyResult = (enabled: boolean): BackfillResult => ({
 export function backfillWindow(
   nowMs: number,
   lookbackDays: number = QUO_BACKFILL_LOOKBACK_DAYS,
+  retentionDays: number = DEFAULT_TRANSCRIPT_RETENTION_DAYS,
 ): { from: string; to: string } {
-  const from = Math.max(nowMs - lookbackDays * DAY_MS, nowMs - (TRANSCRIPT_RETENTION_DAYS - 1) * DAY_MS);
+  const from = Math.max(nowMs - lookbackDays * DAY_MS, nowMs - (retentionDays - 1) * DAY_MS);
   const to = nowMs - QUO_BACKFILL_SETTLE_MINUTES * 60_000;
   return { from: new Date(from).toISOString(), to: new Date(to).toISOString() };
 }
@@ -218,12 +229,23 @@ export interface BackfillOptions {
   lookbackDays?: number;
 }
 
+/** The retention this run's window respects. Never throws; see BackfillDeps.retentionDays. */
+export async function backfillRetentionDays(deps: Pick<BackfillDeps, "retentionDays">): Promise<number> {
+  if (!deps.retentionDays) return DEFAULT_TRANSCRIPT_RETENTION_DAYS;
+  try {
+    const d = await deps.retentionDays();
+    return isValidRetentionDays(d) ? d : MIN_TRANSCRIPT_RETENTION_DAYS;
+  } catch {
+    return MIN_TRANSCRIPT_RETENTION_DAYS;
+  }
+}
+
 /** One backfill run with the given dependencies. Never throws. */
 export async function backfillOnce(deps: BackfillDeps, opts: BackfillOptions = {}): Promise<BackfillResult> {
   const out = emptyResult(true);
   const started = deps.now();
   out.run_id = `backfill:${yardToday(new Date(started))}`;
-  out.window = backfillWindow(started, opts.lookbackDays);
+  out.window = backfillWindow(started, opts.lookbackDays, await backfillRetentionDays(deps));
   const timeLeft = () => {
     if (deps.now() - started >= BACKFILL_MAX_MS) throw new CapReached("time_cap");
   };

@@ -71,8 +71,8 @@ const MUTATIONS = [
   ["settle back to 30 min", CF, "export const QUO_BACKFILL_SETTLE_MINUTES = 10;", "export const QUO_BACKFILL_SETTLE_MINUTES = 30;", T.bf],
   ["lookback 10 days for the cron", CF, "export const QUO_BACKFILL_LOOKBACK_DAYS = 3;", "export const QUO_BACKFILL_LOOKBACK_DAYS = 10;", T.bf],
   ["lookback option ignored by the window", BF, "const from = Math.max(nowMs - lookbackDays * DAY_MS,", "const from = Math.max(nowMs - QUO_BACKFILL_LOOKBACK_DAYS * DAY_MS,", T.bf],
-  ["lookback option not passed", BF, "out.window = backfillWindow(started, opts.lookbackDays);", "out.window = backfillWindow(started);", T.bf],
-  ["catch-up may reach past retention", BF, "const from = Math.max(nowMs - lookbackDays * DAY_MS, nowMs - (TRANSCRIPT_RETENTION_DAYS - 1) * DAY_MS);", "const from = nowMs - lookbackDays * DAY_MS;", T.bf],
+  ["lookback option not passed", BF, "out.window = backfillWindow(started, opts.lookbackDays, await backfillRetentionDays(deps));", "out.window = backfillWindow(started, undefined, await backfillRetentionDays(deps));", T.bf],
+  ["catch-up may reach past retention", BF, "const from = Math.max(nowMs - lookbackDays * DAY_MS, nowMs - (retentionDays - 1) * DAY_MS);", "const from = nowMs - lookbackDays * DAY_MS;", T.bf],
   // shared deps
   ["deps write as webhook source", BS, "p_source: \"backfill\",", "p_source: \"webhook\",", T.bs],
   ["deps lose the request cap", BS, "maxRequests: BACKFILL_MAX_REQUESTS,", "maxRequests: 10_000,", T.bs],
