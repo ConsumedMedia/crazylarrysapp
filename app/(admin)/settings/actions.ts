@@ -10,6 +10,14 @@ import { NotAuthorizedError } from "@/lib/auth/requireStaff";
 import { parsePayLinkSettingsForm, savePayLinkSettings } from "@/lib/pay-links/settings";
 import { parseCutoffSettingsForm, saveBookingCutoffSettings } from "@/lib/bookings/cutoff-settings";
 import { formatCutoffTime } from "@/lib/bookings/cutoff-shared";
+import {
+  parseRetentionForm,
+  previewCallRetention,
+  saveCallRetention,
+  SAME_ERROR,
+  StaleRetentionError,
+  type RetentionState,
+} from "@/lib/call-log/retention-settings";
 
 export interface SettingsState {
   ok: boolean;
@@ -64,6 +72,37 @@ export async function saveBookingCutoffAction(
     };
   } catch (e) {
     return toState(e);
+  }
+}
+
+/**
+ * Settings → Call transcripts, one action for the panel's three steps, each
+ * from its own form (hidden "intent"): review (owner only: the count of
+ * transcripts due at the new number), confirm (owner only: save, only if the
+ * setting still holds the value that was reviewed) and back. No confirm()
+ * pop-up. Saving never runs the purge or touches its flag.
+ */
+export async function callRetentionAction(_prev: RetentionState, formData: FormData): Promise<RetentionState> {
+  const intent = String(formData.get("intent") ?? "");
+  if (intent === "back") return { stage: "edit" };
+  if (intent !== "review" && intent !== "confirm") return { stage: "edit", error: "Something went wrong. Reload the page." };
+  const parsed = parseRetentionForm(formData);
+  if (!parsed.ok) return { stage: "edit", error: parsed.error };
+  const { days, expected } = parsed;
+  if (days === expected) return { stage: "edit", error: SAME_ERROR };
+  try {
+    if (intent === "review") {
+      const due = await previewCallRetention(days);
+      return { stage: "review", days, expected, due };
+    }
+    await saveCallRetention(days, expected);
+    revalidatePath("/settings");
+    revalidatePath("/call-log");
+    return { stage: "edit", message: `Saved — transcripts are kept ${days} days.` };
+  } catch (e) {
+    // Show the value someone else saved, so the next review starts from it.
+    if (e instanceof StaleRetentionError) revalidatePath("/settings");
+    return { stage: "edit", error: toState(e).error };
   }
 }
 

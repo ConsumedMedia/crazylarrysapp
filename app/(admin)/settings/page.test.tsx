@@ -9,6 +9,7 @@ vi.mock("./actions", () => ({
   saveGlobalSettingsAction: vi.fn(),
   savePayLinkSettingsAction: vi.fn(),
   saveBookingCutoffAction: vi.fn(),
+  callRetentionAction: vi.fn(),
 }));
 let cutoff: { cutoff_enabled: boolean; cutoff_time: string; updated_at: string | null } | null = {
   cutoff_enabled: false,
@@ -18,6 +19,23 @@ let cutoff: { cutoff_enabled: boolean; cutoff_time: string; updated_at: string |
 vi.mock("@/lib/bookings/cutoff-settings", async () => ({
   ...(await import("@/lib/bookings/cutoff-settings-shared")),
   getBookingCutoffSettings: async () => cutoff,
+}));
+let retention: import("@/lib/call-log/retention-settings-shared").CallRetentionSettings | null = {
+  days: 180,
+  updated_at: null,
+  updated_by_name: null,
+  changes: [],
+};
+const getCallRetentionSettings = vi.fn(async () => retention);
+vi.mock("@/lib/call-log/retention-settings", async () => ({
+  ...(await import("@/lib/call-log/retention-settings-shared")),
+  getCallRetentionSettings: () => getCallRetentionSettings(),
+}));
+// The purge flag is read through this mock only: no test sets or reads the real variable.
+let purgeFlag = false;
+vi.mock("@/lib/call-log/config", async (orig) => ({
+  ...(await orig<typeof import("@/lib/call-log/config")>()),
+  readCallLogStage2Flags: () => ({ backfill: false, purge: purgeFlag, segments: false }),
 }));
 vi.mock("./_components/QuickBooksPanel", () => ({ QuickBooksPanel: () => <div data-stub="qbo" /> }));
 
@@ -218,5 +236,43 @@ describe("/settings — Order cutoff", () => {
     const p = panel(await render());
     expect(p).toContain("couldn&#x27;t be read just now");
     expect(p).not.toContain('name="cutoff_time"');
+  });
+});
+
+describe("/settings — Call transcripts", () => {
+  const panel = (html: string) => html.slice(html.indexOf('data-testid="call-retention-panel"'));
+  beforeEach(() => {
+    retention = { days: 180, updated_at: null, updated_by_name: null, changes: [] };
+    purgeFlag = false;
+    getCallRetentionSettings.mockClear();
+  });
+
+  it("owner: the panel after the order cutoff, with the review form, removal off", async () => {
+    const html = await render();
+    expect(html.indexOf("booking-cutoff-panel")).toBeLessThan(html.indexOf("call-retention-panel"));
+    const p = panel(html);
+    expect(p).toContain("Transcripts are kept 180 days");
+    expect(p).toContain("Removal off");
+    expect(p).toContain("Review change");
+    expect(p).toMatch(/\(next: [A-Z][a-z]{2} \d{1,2}, [78]:00 AM Eastern\)/);
+  });
+
+  it("staff: read-only", async () => {
+    role = "staff";
+    const p = panel(await render());
+    expect(p).toContain("Read-only — only an owner can change it.");
+    expect(p).not.toContain("Review change");
+  });
+
+  it("removal on shows as on (the flag is only read)", async () => {
+    purgeFlag = true;
+    expect(panel(await render())).toContain("Removal on");
+  });
+
+  it("unreadable: the panel says so and the rest of Settings still renders", async () => {
+    retention = null;
+    const html = await render();
+    expect(panel(html)).toContain("couldn&#x27;t be read just now");
+    expect(html).toContain("Order cutoff");
   });
 });

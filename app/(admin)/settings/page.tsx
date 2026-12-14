@@ -8,6 +8,9 @@ import { QuickBooksPanel } from "./_components/QuickBooksPanel";
 import { PayLinkSettingsPanel } from "./_components/PayLinkSettings";
 import { BookingCutoffPanel } from "./_components/BookingCutoffSettings";
 import { getBookingCutoffSettings } from "@/lib/bookings/cutoff-settings";
+import { CallRetentionPanel } from "./_components/CallRetentionSettings";
+import { getCallRetentionSettings, nextDailyRunText } from "@/lib/call-log/retention-settings";
+import { readCallLogStage2Flags } from "@/lib/call-log/config";
 import {
   envWarnings,
   getAlertRecipientStatus,
@@ -29,6 +32,7 @@ export default async function SettingsPage({
   const config = await getPricingConfig();
   const payLinks = await getPayLinkSettings();
   const cutoff = await getBookingCutoffSettings();
+  const retention = await getCallRetentionSettings();
   const [live, recipient, candidates] = await Promise.all([
     getLiveCounts(),
     getAlertRecipientStatus(payLinks.staff_alert_user_id),
@@ -80,6 +84,13 @@ export default async function SettingsPage({
       />
 
       <BookingCutoffPanel settings={cutoff} canEdit={canEdit} />
+
+      <CallRetentionPanel
+        settings={retention}
+        canEdit={canEdit}
+        removalOn={readCallLogStage2Flags().purge}
+        nextRun={nextDailyRunText(new Date())}
+      />
 
       {canEdit && <QuickBooksPanel notice={searchParams.qb} />}
     </div>
