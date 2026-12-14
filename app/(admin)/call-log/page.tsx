@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireStaff } from "@/lib/auth/requireStaff";
-import { listCallTranscripts, type CallTranscriptRow } from "@/lib/call-log/queries";
-import { callLabel, isMissedCall, summaryLines, transcriptRemovedText } from "@/lib/call-log/display";
+import { getCallRetentionDays, listCallTranscripts, type CallTranscriptRow } from "@/lib/call-log/queries";
+import { readCallLogStage2Flags } from "@/lib/call-log/config";
+import { callLabel, isMissedCall, retentionLine, summaryLines, transcriptRemovedText } from "@/lib/call-log/display";
 import { prettyPhone } from "@/lib/notifications/phone";
 import { formatYardDateTime } from "@/lib/time/yard";
 import { BRAND_BADGE_CLASS } from "@/lib/design/tokens";
@@ -71,9 +72,18 @@ async function syncStatusLine() {
   }
 }
 
+/** The retention line is a convenience too: a failed read costs only the number. */
+async function retentionDaysOrNull(): Promise<number | null> {
+  try {
+    return await getCallRetentionDays();
+  } catch {
+    return null;
+  }
+}
+
 export default async function CallLogPage() {
   await requireStaff();
-  const [calls, syncLine] = await Promise.all([listCallTranscripts(), syncStatusLine()]);
+  const [calls, syncLine, retentionDays] = await Promise.all([listCallTranscripts(), syncStatusLine(), retentionDaysOrNull()]);
   const missed = calls.filter((c) => isMissedCall(c.direction, c.call_status)).length;
 
   return (
@@ -87,6 +97,9 @@ export default async function CallLogPage() {
           {missed > 0 && <>, {missed} missed</>}.
         </p>
         <div className="mt-1.5">{syncLine}</div>
+        <p className="mt-1 text-[12px] text-ink-3" data-testid="retention-line">
+          {retentionLine(retentionDays, readCallLogStage2Flags().purge)}
+        </p>
       </div>
 
       <section className="border-2 border-line-strong bg-surface">
@@ -126,7 +139,7 @@ export default async function CallLogPage() {
                     </span>
                     <Caller c={c} />
                     <span className="cl-nums text-ink-2">{fmtDuration(c.duration_seconds)}</span>
-                    {!isMissed && (c.duration_seconds ?? 0) > 0 && (
+                    {!isMissed && !c.past_retention && (c.duration_seconds ?? 0) > 0 && (
                       <ListenToCall
                         callId={c.id}
                         title={`${c.customer_name ?? (c.caller_number ? prettyPhone(c.caller_number) : "Unknown caller")} · ${formatYardDateTime(
@@ -167,7 +180,7 @@ export default async function CallLogPage() {
                   )}
 
                   {transcriptRemoved && (
-                    <p className="mt-2 text-[12px] italic text-ink-3">{transcriptRemovedText()}</p>
+                    <p className="mt-2 text-[12px] italic text-ink-3">{transcriptRemovedText(c.transcript_purged_at as string)}</p>
                   )}
 
                   {hasTranscript && (

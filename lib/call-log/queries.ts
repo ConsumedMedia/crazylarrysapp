@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { requireStaff } from "@/lib/auth/requireStaff";
+import { isPastRetention, isValidRetentionDays } from "./retention-shared";
 
 /**
  * Rows stored before 2026-11-04 have only speaker (staff|caller), content and start (whole seconds).
@@ -36,6 +37,11 @@ export interface CallTranscriptRow {
   voicemail_transcript: string | null;
   /** Set when the transcript text was removed after the retention period. */
   transcript_purged_at: string | null;
+  /**
+   * Older than the retention setting, as the database computes it
+   * (call_past_retention, the purge's own rule). No "Listen to call" then.
+   */
+  past_retention: boolean;
   received_at: string;
 }
 
@@ -43,7 +49,8 @@ export interface CallTranscriptRow {
  * Reads public.call_transcripts, filled by the Quo webhook
  * (app/api/webhooks/quo). Staff only, here and in RLS. Needs migrations
  * 20261028000000_quo_call_log and 20261110000000_call_transcript_purge
- * (transcript_purged_at) for the columns it selects.
+ * (transcript_purged_at) and 20261211000000_call_transcript_retention
+ * (call_past_retention) for the columns it selects.
  */
 export async function listCallTranscripts(): Promise<CallTranscriptRow[]> {
   await requireStaff();
@@ -53,7 +60,7 @@ export async function listCallTranscripts(): Promise<CallTranscriptRow[]> {
     .select(
       "id, quo_call_id, caller_number, customer_id, duration_seconds, summary, transcript, received_at, " +
         "direction, call_status, call_started_at, has_voicemail, next_steps, transcript_dialogue, " +
-        "voicemail_transcript, transcript_purged_at, matched_customer_ids, match_status, customers(full_name)",
+        "voicemail_transcript, transcript_purged_at, call_past_retention, matched_customer_ids, match_status, customers(full_name)",
     )
     .order("received_at", { ascending: false })
     .limit(200);
@@ -102,6 +109,18 @@ export async function listCallTranscripts(): Promise<CallTranscriptRow[]> {
     transcript_dialogue: (r.transcript_dialogue as CallDialogueLine[] | null) ?? [],
     voicemail_transcript: (r.voicemail_transcript as string | null) ?? null,
     transcript_purged_at: (r.transcript_purged_at as string | null) ?? null,
+    past_retention: isPastRetention(r.call_past_retention),
     received_at: r.received_at as string,
   }));
+}
+
+/**
+ * How many days transcripts are kept (call_transcript_retention_days(), with
+ * the staff member's own session), or null if it can't be read.
+ */
+export async function getCallRetentionDays(): Promise<number | null> {
+  await requireStaff();
+  const { data, error } = await createClient().rpc("call_transcript_retention_days");
+  if (error || !isValidRetentionDays(data)) return null;
+  return data;
 }

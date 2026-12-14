@@ -1,10 +1,24 @@
 /** Display helpers for the call log. Pure, so the page logic is testable. */
 
-import { TRANSCRIPT_RETENTION_DAYS } from "./config";
+import { formatYardTime } from "@/lib/time/yard";
 
-/** Shown where a transcript was, once the purge has removed its text. */
-export function transcriptRemovedText(days: number = TRANSCRIPT_RETENTION_DAYS): string {
-  return `Transcript removed after ${days} days`;
+/**
+ * Shown where a transcript was, once the purge has removed its text: the day
+ * it was removed, in the yard's time. Not a number of days, which owners can
+ * change after the fact.
+ */
+export function transcriptRemovedText(purgedAt: string): string {
+  return `Transcript removed on ${formatYardTime(purgedAt, { month: "short", day: "numeric", year: "numeric" })}`;
+}
+
+/**
+ * The call log's retention line. days = call_transcript_retention_days() as
+ * staff read it (null if it couldn't be read); removalOn =
+ * CL_CALL_TRANSCRIPT_PURGE_ENABLED as this server sees it (read only).
+ */
+export function retentionLine(days: number | null, removalOn: boolean): string {
+  if (days === null) return "How long transcripts are kept couldn't be read just now.";
+  return `Transcripts are kept ${days} days; calls older than that can't be played here. Automatic removal is ${removalOn ? "on" : "off"}.`;
 }
 
 /** Quo statuses that mean an incoming call nobody picked up. */

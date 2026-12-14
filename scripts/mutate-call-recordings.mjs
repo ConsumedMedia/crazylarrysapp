@@ -60,8 +60,8 @@ const MUTATIONS = [
   ["server's message ignored", UI, "r.message || FALLBACK", "FALLBACK", T.ui],
   ["player on the page before staff ask", UI, "      {state.kind !== \"closed\" && (", "      {true && (", T.ui],
   // the page
-  ["button on missed calls", PG, "{!isMissed && (c.duration_seconds ?? 0) > 0 && (", "{(c.duration_seconds ?? 0) > 0 && (", T.page],
-  ["button on zero-length calls", PG, "{!isMissed && (c.duration_seconds ?? 0) > 0 && (", "{!isMissed && (", T.page],
+  ["button on missed calls", PG, "{!isMissed && !c.past_retention && (c.duration_seconds ?? 0) > 0 && (", "{!c.past_retention && (c.duration_seconds ?? 0) > 0 && (", T.page],
+  ["button on zero-length calls", PG, "{!isMissed && !c.past_retention && (c.duration_seconds ?? 0) > 0 && (", "{!isMissed && !c.past_retention && (", T.page],
   ["Quo's call id handed to the browser", PG, "callId={c.id}", "callId={c.quo_call_id ?? c.id}", T.page],
 ];
 

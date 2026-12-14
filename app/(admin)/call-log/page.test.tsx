@@ -28,6 +28,7 @@ const base: CallTranscriptRow = {
   transcript_dialogue: [],
   voicemail_transcript: null,
   transcript_purged_at: null,
+  past_retention: false,
   received_at: "2026-10-28T14:01:00.000Z",
 };
 
@@ -81,6 +82,15 @@ const ROWS: CallTranscriptRow[] = [
     summary: "Asked about a 10 yard.",
     transcript_purged_at: "2027-04-27T12:00:00.000Z",
   },
+  // Past retention, not purged (removal off): summary shown, no Listen.
+  {
+    ...base,
+    id: "r6",
+    caller_number: "+16145550199",
+    summary: "Old call about a 30 yard.",
+    transcript: "Staff: old",
+    past_retention: true,
+  },
 ];
 
 vi.mock("@/lib/auth/requireStaff", () => ({ requireStaff: async () => ({}) }));
@@ -92,7 +102,20 @@ vi.mock("./_components/ListenToCall", () => ({
     </button>
   ),
 }));
-vi.mock("@/lib/call-log/queries", () => ({ listCallTranscripts: async () => ROWS }));
+let retentionDays: number | null | "throw" = 180;
+vi.mock("@/lib/call-log/queries", () => ({
+  listCallTranscripts: async () => ROWS,
+  getCallRetentionDays: async () => {
+    if (retentionDays === "throw") throw new Error("db down");
+    return retentionDays;
+  },
+}));
+// The purge flag is read through this mock only: no test sets or reads the real variable.
+let purgeFlag = false;
+vi.mock("@/lib/call-log/config", async (orig) => {
+  const real = await orig<typeof import("@/lib/call-log/config")>();
+  return { ...real, readCallLogStage2Flags: (env?: Record<string, string | undefined>) => ({ ...real.readCallLogStage2Flags(env), purge: purgeFlag }) };
+});
 // The "last checked" line renders for real; only its staff read of quo_sync_status is mocked
 // (the line's own cases are in _sync/QuoSyncStatusLine.test.tsx).
 const FRESH: QuoSyncStatus = {
@@ -107,6 +130,8 @@ vi.mock("@/lib/call-log/sync-status-server", () => ({ readQuoSyncStatus: () => r
 let savedFlag: string | undefined;
 beforeEach(() => {
   readStatus = async () => FRESH;
+  retentionDays = 180;
+  purgeFlag = false;
   savedFlag = process.env.CL_QUO_BACKFILL_ENABLED;
   process.env.CL_QUO_BACKFILL_ENABLED = "1";
 });
@@ -127,16 +152,16 @@ describe("/call-log page: Quo last-checked line", () => {
     expect(html).toContain("Quo: last checked 4 min ago · last call event 3 h ago");
     expect(html).not.toContain("quo-sync-warning");
     const heading = html.indexOf("Call log</h1>");
-    const count = html.indexOf("5 on file");
+    const count = html.indexOf("6 on file");
     const line = html.indexOf('data-testid="quo-sync-status"');
     const list = html.indexOf("<section");
     expect(heading).toBeGreaterThan(-1);
     expect(count).toBeGreaterThan(heading);
     expect(line).toBeGreaterThan(count);
     expect(list).toBeGreaterThan(line);
-    // Inside the heading block, straight under the count line.
+    // Inside the heading block, straight under the count line; the retention line follows it.
     expect(html).toMatch(
-      /Call log<\/h1><p[^>]*>(?:(?!<\/p>)[\s\S])*<\/p><div class="mt-1\.5"><div[^>]*data-testid="quo-sync-status"[\s\S]*?<\/div><\/div><\/div><section/,
+      /Call log<\/h1><p[^>]*>(?:(?!<\/p>)[\s\S])*<\/p><div class="mt-1\.5"><div[^>]*data-testid="quo-sync-status"[\s\S]*?<\/div><\/div><p[^>]*data-testid="retention-line">[^<]*<\/p><\/div><section/,
     );
     // Exactly once, and not inside the list.
     expect(html.match(/data-testid="quo-sync-status"/g)).toHaveLength(1);
@@ -146,7 +171,7 @@ describe("/call-log page: Quo last-checked line", () => {
     readStatus = async () => null;
     const html = await pageHtml();
     expect(html).toContain("Quo: status unavailable");
-    expect(html).toContain("5 on file, 1 missed");
+    expect(html).toContain("6 on file, 1 missed");
     expect(html).toContain("Pat Example");
     expect(html.match(/Listen to call/g)).toHaveLength(4);
   });
@@ -159,7 +184,7 @@ describe("/call-log page: Quo last-checked line", () => {
     expect(html).toContain("Quo: status unavailable");
     expect(html).toContain('data-testid="quo-sync-warning"');
     expect(html).not.toContain("exploded");
-    expect(html).toContain("5 on file, 1 missed");
+    expect(html).toContain("6 on file, 1 missed");
     expect(html).toContain("Pat Example");
     expect(html).toContain("Call me back about a pickup.");
     expect(html.match(/Listen to call/g)).toHaveLength(4);
@@ -172,7 +197,7 @@ describe("/call-log page", () => {
     const { default: CallLogPage } = await import("./page");
     const html = renderToStaticMarkup(await CallLogPage());
 
-    expect(html).toContain("5 on file, 1 missed");
+    expect(html).toContain("6 on file, 1 missed");
     // Linked customer, with the number alongside.
     expect(html).toContain('href="/customers/c1"');
     expect(html).toContain("Pat Example");
@@ -215,12 +240,13 @@ describe("/call-log page", () => {
     expect(html).toMatch(/>Caller<\/span><span[^>]*>Second part</);
   });
 
-  it("a purged call says its transcript was removed after 180 days, once, and keeps its summary", async () => {
+  it("a purged call says the day its transcript was removed, once, and keeps its summary", async () => {
     const { default: CallLogPage } = await import("./page");
     const html = renderToStaticMarkup(await CallLogPage());
-    expect(html.match(/Transcript removed after 180 days/g)).toHaveLength(1);
+    expect(html.match(/Transcript removed on Apr 27, 2027/g)).toHaveLength(1);
+    expect(html).not.toContain("Transcript removed after");
     const r4 = html.slice(html.indexOf("(614) 555-0177"));
-    expect(r4).toContain("Transcript removed after 180 days");
+    expect(r4).toContain("Transcript removed on Apr 27, 2027");
     expect(r4).toContain("<li>Asked about a 10 yard.</li>");
     // Rows that were never purged don't say it, including r3 which simply has no transcript.
     expect(html.slice(0, html.indexOf("(614) 555-0177"))).not.toContain("Transcript removed");
@@ -229,7 +255,7 @@ describe("/call-log page", () => {
   it("Listen to call: on every answered call with a length, never on a missed one or one with no length; no Quo id or link on the page", async () => {
     const { default: CallLogPage } = await import("./page");
     const html = renderToStaticMarkup(await CallLogPage());
-    // r1, r3, r5, r4 are answered with 55 s; r2 is missed (voicemail, no length).
+    // r1, r3, r5, r4 are answered with 55 s; r2 is missed (voicemail, no length); r6 is past retention.
     expect(html.match(/Listen to call/g)).toHaveLength(4);
     const r2 = html.slice(html.indexOf("Missed · voicemail"), html.indexOf("Call me back about a pickup."));
     expect(r2).not.toContain("Listen to call");
@@ -241,6 +267,36 @@ describe("/call-log page", () => {
     expect(html).not.toContain("AC0");
     expect(html).not.toContain("quo.com");
     expect(html).not.toContain("<audio");
+  });
+
+  it("no Listen button on a call past retention (the database's call_past_retention); its summary still shows", async () => {
+    const { default: CallLogPage } = await import("./page");
+    const html = renderToStaticMarkup(await CallLogPage());
+    const r6 = html.slice(html.indexOf("(614) 555-0199"));
+    expect(r6).toContain("Old call about a 30 yard.");
+    expect(r6.slice(0, r6.indexOf("</li>"))).not.toContain("Listen to call");
+    expect(html).not.toContain('data-call-id="r6"');
+  });
+
+  it("the retention line under the heading: the number and whether removal is on; unreadable says so and the list still renders", async () => {
+    const { default: CallLogPage } = await import("./page");
+    const line = (h: string) => h.slice(h.indexOf('data-testid="retention-line"'), h.indexOf("</p>", h.indexOf('data-testid="retention-line"')));
+    let html = renderToStaticMarkup(await CallLogPage());
+    expect(line(html)).toContain("Transcripts are kept 180 days; calls older than that can&#x27;t be played here. Automatic removal is off.");
+    expect(html.indexOf("retention-line")).toBeLessThan(html.indexOf("Pat Example"));
+    retentionDays = 60;
+    purgeFlag = true;
+    html = renderToStaticMarkup(await CallLogPage());
+    expect(line(html)).toContain("Transcripts are kept 60 days; calls older than that can&#x27;t be played here. Automatic removal is on.");
+    retentionDays = null;
+    html = renderToStaticMarkup(await CallLogPage());
+    expect(line(html)).toContain("How long transcripts are kept couldn&#x27;t be read just now.");
+    expect(html).toContain("Pat Example");
+    // A read that throws costs only the line, never the call list.
+    retentionDays = "throw";
+    html = renderToStaticMarkup(await CallLogPage());
+    expect(line(html)).toContain("How long transcripts are kept couldn&#x27;t be read just now.");
+    expect(html).toContain("Pat Example");
   });
 
   it("no Listen button on a zero-length answered call, or on a missed call even if Quo gave it a length", async () => {

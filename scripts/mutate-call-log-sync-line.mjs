@@ -13,16 +13,21 @@ import { spawnSync } from "node:child_process";
 const PG = "app/(admin)/call-log/page.tsx";
 const T = ["app/(admin)/call-log/page.test.tsx"];
 const LINE = '        <div className="mt-1.5">{syncLine}</div>\n';
+// The retention line (call transcript retention) sits under it, still in the heading block.
+const RET =
+  '        <p className="mt-1 text-[12px] text-ink-3" data-testid="retention-line">\n' +
+  '          {retentionLine(retentionDays, readCallLogStage2Flags().purge)}\n' +
+  '        </p>\n';
 
 const MUTATIONS = [
   ["line removed from the page", PG, LINE, "", T],
   ["line moved below the call list", PG, LINE, "", T, "      </section>\n", "      </section>\n" + LINE],
-  ["line moved out of the heading block (still above the list)", PG, LINE + "      </div>\n\n      <section", "      </div>\n\n" + LINE + "      <section", T],
+  ["line moved out of the heading block (still above the list)", PG, LINE + RET + "      </div>\n\n      <section", RET + "      </div>\n\n" + LINE + "      <section", T],
   ["line moved above the heading", PG, LINE, "", T, "      <div>\n        <h1", "      <div>\n" + LINE + "        <h1"],
   ["no guard: a throw takes down the page", PG, "  try {\n    return await QuoSyncStatusLine();\n  } catch {\n    return <QuoSyncStatusView line={quoSyncLine(null, Date.now(), false)} />;\n  }\n", "  return await QuoSyncStatusLine();\n", T],
   ["guard rethrows", PG, "  } catch {\n    return <QuoSyncStatusView", "  } catch (e) {\n    throw e;\n    return <QuoSyncStatusView", T],
   ["guard hides the failure (nothing shown)", PG, "    return <QuoSyncStatusView line={quoSyncLine(null, Date.now(), false)} />;", "    return null;", T],
-  ["page reads status instead of the list on failure", PG, "Promise.all([listCallTranscripts(), syncStatusLine()])", "Promise.all([syncStatusLine().then(() => [] as Awaited<ReturnType<typeof listCallTranscripts>>), syncStatusLine()])", T],
+  ["page reads status instead of the list on failure", PG, "Promise.all([listCallTranscripts(), syncStatusLine(), retentionDaysOrNull()])", "Promise.all([syncStatusLine().then(() => [] as Awaited<ReturnType<typeof listCallTranscripts>>), syncStatusLine(), retentionDaysOrNull()])", T],
   ["line shown twice", PG, LINE, LINE + LINE, T],
 ];
 

@@ -3,18 +3,13 @@
  * and a redeploy with new env both see current values.
  */
 
-/**
- * How long transcript text (transcript, transcript_dialogue,
- * voicemail_transcript) is kept, counted from the call. The row itself —
- * time, number, duration, customer, summary — stays. Enforced by the stage-2
- * purge job; this is the one place the number lives.
+/*
+ * How long transcript text is kept is no longer a constant: owners set it in
+ * Settings (cl_call_log_settings, migration 20261211000000). The default
+ * (180) and the upper limit (730) live in ./retention-shared.ts.
  */
-export const TRANSCRIPT_RETENTION_DAYS = 180;
 
-/**
- * The database refuses a purge shorter than this (purge_call_transcripts), so
- * a typo in TRANSCRIPT_RETENTION_DAYS can't wipe recent transcripts.
- */
+/** The shortest retention the database accepts (cl_call_log_settings_retention_range, purge_call_transcripts). */
 export const MIN_TRANSCRIPT_RETENTION_DAYS = 30;
 
 /** The yard's Quo line. The backfill reads calls on this number only. Not a secret. */
@@ -23,7 +18,7 @@ export const QUO_YARD_PHONE_NUMBER_ID = "PNXYakN6nP";
 /**
  * How far back each backfill run looks (every 10 minutes, /api/cron/quo-backfill).
  * Covers Quo's ~27.5 h of webhook retries with room to spare. Never reaches
- * past retention.
+ * past retention (the setting, read each run).
  */
 export const QUO_BACKFILL_LOOKBACK_DAYS = 3;
 
