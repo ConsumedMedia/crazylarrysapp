@@ -5,7 +5,7 @@ import { sendEmail } from "./email";
 import { toE164US } from "./phone";
 import * as T from "./templates";
 import { payLinkUrl, redactPayLinks, siteUrl } from "@/lib/pay-links/token";
-import { yardDateOf } from "@/lib/time/yard";
+import { yardDateOf, yardToday } from "@/lib/time/yard";
 import { TEST_EMAIL_VAR, TEST_PHONE_VAR, TEST_TO_VAR } from "./test-mode";
 import { smsBlockStatus } from "./opt-out";
 
@@ -372,6 +372,8 @@ export async function notifyBookingMoved(move: SavedMove): Promise<BookingMovedN
         oldPickupDate: move.oldPickupDate,
         newDeliveryDate: move.newDeliveryDate,
         newPickupDate: move.newPickupDate,
+        // The yard's day (America/New_York), never the UTC date: a same-day move reads "(today)".
+        today: yardToday(),
       }),
       email: b.customer?.email ?? null,
       phone: b.customer?.phone ?? null,

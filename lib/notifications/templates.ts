@@ -120,19 +120,22 @@ export interface BookingMovedCtx {
   oldPickupDate: string;
   newDeliveryDate: string;
   newPickupDate: string;
+  /** The yard's today (yyyy-mm-dd): a new delivery on it reads "(today)". */
+  today: string;
 }
 
 export function bookingMoved(c: BookingMovedCtx): Rendered {
   const size = c.size.replace("yd", " yd");
+  const newDelivery = c.newDeliveryDate === c.today ? text`${fmtDate(c.newDeliveryDate)} (today)` : text`${fmtDate(c.newDeliveryDate)}`;
   return {
-    sms: text`Crazy Larry's: your ${size} dumpster delivery to ${c.address} has moved. New delivery ${fmtDate(c.newDeliveryDate)}, pickup ${fmtDate(c.newPickupDate)} (was ${fmtDate(c.oldDeliveryDate)} and ${fmtDate(c.oldPickupDate)}). Questions? Call ${YARD_PHONE}.`,
+    sms: text`Crazy Larry's: your ${size} dumpster delivery to ${c.address} has moved. New delivery ${newDelivery}, pickup ${fmtDate(c.newPickupDate)} (was ${fmtDate(c.oldDeliveryDate)} and ${fmtDate(c.oldPickupDate)}). Questions? Call ${YARD_PHONE}.`,
     email: {
-      subject: text`Your dumpster delivery has moved — ${fmtDate(c.newDeliveryDate)}`,
+      subject: text`Your dumpster delivery has moved — ${newDelivery}`,
       text: [
         text`Hi ${c.contactName},`,
         ``,
         text`Your ${size} dumpster rental has new dates.`,
-        text`New delivery: ${fmtDate(c.newDeliveryDate)}`,
+        text`New delivery: ${newDelivery}`,
         text`New pickup:   ${fmtDate(c.newPickupDate)}`,
         text`Address:      ${c.address}`,
         ``,
@@ -144,7 +147,7 @@ export function bookingMoved(c: BookingMovedCtx): Rendered {
         html`Hi ${c.contactName},`,
         html`Your <strong>${size}</strong> dumpster rental has new dates.`,
         BLANK,
-        html`<strong>New delivery:</strong> ${fmtDate(c.newDeliveryDate)}`,
+        html`<strong>New delivery:</strong> ${newDelivery}`,
         html`<strong>New pickup:</strong> ${fmtDate(c.newPickupDate)}`,
         html`<strong>Address:</strong> ${c.address}`,
         BLANK,

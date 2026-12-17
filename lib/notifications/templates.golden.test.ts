@@ -59,6 +59,35 @@ describe("notification templates: golden output for ordinary values", () => {
           oldPickupDate: "2026-11-19",
           newDeliveryDate: "2026-11-16",
           newPickupDate: "2026-11-23",
+          today: "2026-11-10",
+        }),
+    ],
+    [
+      "bookingMoved to today",
+      () =>
+        T.bookingMoved({
+          contactName: "Pat Smith",
+          size: "20yd",
+          address: "1 Test St, Columbus, OH 43004",
+          oldDeliveryDate: "2026-11-19",
+          oldPickupDate: "2026-11-26",
+          newDeliveryDate: "2026-11-16",
+          newPickupDate: "2026-11-23",
+          today: "2026-11-16",
+        }),
+    ],
+    [
+      "bookingMoved from today to later (no (today) on the old date)",
+      () =>
+        T.bookingMoved({
+          contactName: "Pat Smith",
+          size: "20yd",
+          address: "1 Test St, Columbus, OH 43004",
+          oldDeliveryDate: "2026-11-16",
+          oldPickupDate: "2026-11-23",
+          newDeliveryDate: "2026-11-20",
+          newPickupDate: "2026-11-27",
+          today: "2026-11-16",
         }),
     ],
     [
@@ -72,6 +101,7 @@ describe("notification templates: golden output for ordinary values", () => {
           oldPickupDate: "2027-01-09",
           newDeliveryDate: "2026-12-30",
           newPickupDate: "2027-01-04",
+          today: "2026-12-20",
         }),
     ],
     [

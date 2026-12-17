@@ -55,6 +55,8 @@ const FIXTURES: Record<string, Fixture<Record<string, unknown>>> = {
       oldPickupDate: "2026-11-19",
       newDeliveryDate: "2026-11-16",
       newPickupDate: "2026-11-23",
+      // Same-day, so the "(today)" variant is the one fed hostile values.
+      today: "2026-11-16",
     },
     fields: bookingFields,
     render: (p) => T.bookingMoved(p),

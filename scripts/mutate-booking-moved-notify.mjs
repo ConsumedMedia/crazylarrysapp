@@ -23,11 +23,11 @@ const T = {
 
 const MUTATIONS = [
   // template wording and dates
-  ["email: new delivery shows the old date", TP, "text`New delivery: ${fmtDate(c.newDeliveryDate)}`", "text`New delivery: ${fmtDate(c.oldDeliveryDate)}`", T.golden],
+  ["email: new delivery shows the old date", TP, "text`New delivery: ${newDelivery}`", "text`New delivery: ${fmtDate(c.oldDeliveryDate)}`", T.golden],
   ["email: new pickup shows the old date", TP, "text`New pickup:   ${fmtDate(c.newPickupDate)}`", "text`New pickup:   ${fmtDate(c.oldPickupDate)}`", T.golden],
   ["email: no 'previously' line", TP, "        text`Previously: delivery ${fmtDate(c.oldDeliveryDate)}, pickup ${fmtDate(c.oldPickupDate)}.`,\n", "", T.golden],
-  ["SMS: old and new swapped", TP, "New delivery ${fmtDate(c.newDeliveryDate)}, pickup ${fmtDate(c.newPickupDate)} (was ${fmtDate(c.oldDeliveryDate)}", "New delivery ${fmtDate(c.oldDeliveryDate)}, pickup ${fmtDate(c.newPickupDate)} (was ${fmtDate(c.newDeliveryDate)}", T.golden],
-  ["subject: old date", TP, "text`Your dumpster delivery has moved — ${fmtDate(c.newDeliveryDate)}`", "text`Your dumpster delivery has moved — ${fmtDate(c.oldDeliveryDate)}`", T.golden],
+  ["SMS: old and new swapped", TP, "New delivery ${newDelivery}, pickup ${fmtDate(c.newPickupDate)} (was ${fmtDate(c.oldDeliveryDate)}", "New delivery ${fmtDate(c.oldDeliveryDate)}, pickup ${fmtDate(c.newPickupDate)} (was ${newDelivery}", T.golden],
+  ["subject: old date", TP, "text`Your dumpster delivery has moved — ${newDelivery}`", "text`Your dumpster delivery has moved — ${fmtDate(c.oldDeliveryDate)}`", T.golden],
   ["HTML: new pickup shows the old date", TP, "html`<strong>New pickup:</strong> ${fmtDate(c.newPickupDate)}`", "html`<strong>New pickup:</strong> ${fmtDate(c.oldPickupDate)}`", T.golden],
   ["a price promise added", TP, "text`Your ${size} dumpster rental has new dates.`", "text`Your ${size} dumpster rental has new dates. No change to your price.`", T.golden],
   ["untagged interpolation (no escaping)", TP, "text`Previously: delivery ${fmtDate(c.oldDeliveryDate)}, pickup ${fmtDate(c.oldPickupDate)}.`", "`Previously: delivery ${fmtDate(c.oldDeliveryDate)}, pickup ${fmtDate(c.oldPickupDate)}.`", T.scan],
@@ -39,9 +39,17 @@ const MUTATIONS = [
   ["email channel dropped", NF, "      channels: [\"email\", \"sms\"],\n    });\n    return { sent: true, outcomes };", "      channels: [\"sms\"],\n    });\n    return { sent: true, outcomes };", T.notify],
   ["logged under another type", NF, "      type: \"booking_moved\",", "      type: \"booking_confirmation\",", T.notify],
   ["old dates read from the booking", NF, "        oldDeliveryDate: move.oldDeliveryDate,", "        oldDeliveryDate: b.delivery_date,", T.notify],
-  ["new dates read from the move only (pickup)", NF, "        newPickupDate: move.newPickupDate,\n      }),", "        newPickupDate: move.oldPickupDate,\n      }),", T.notify],
+  ["new dates read from the move only (pickup)", NF, "        newPickupDate: move.newPickupDate,\n        // The yard's", "        newPickupDate: move.oldPickupDate,\n        // The yard's", T.notify],
   ["missing booking reported as sent", NF, "if (!b) return { sent: false, reason: \"not_found\" };", "if (!b) return { sent: true, outcomes: [] };", T.notify],
   ["throws instead of reporting", NF, "    return { sent: false, reason: \"error\" };", "    throw e;", T.notify],
+  // same-day moves (20261217000000)
+  ["no (today) on a same-day move", TP, "c.newDeliveryDate === c.today ? text`", "false ? text`", T.golden],
+  ["(today) on every move", TP, "c.newDeliveryDate === c.today ? text`", "true ? text`", T.golden],
+  ["HTML: new delivery without (today)", TP, "html`<strong>New delivery:</strong> ${newDelivery}`", "html`<strong>New delivery:</strong> ${fmtDate(c.newDeliveryDate)}`", T.golden],
+  ["(today) on the old date too", TP, "html`Previously: delivery ${fmtDate(c.oldDeliveryDate)},", "html`Previously: delivery ${fmtDate(c.oldDeliveryDate)}${c.oldDeliveryDate === c.today ? \" (today)\" : \"\"},", T.golden],
+  ["(today) built without the escaping helper", TP, "c.newDeliveryDate === c.today ? text`${fmtDate(c.newDeliveryDate)} (today)`", "c.newDeliveryDate === c.today ? `${fmtDate(c.newDeliveryDate)} (today)`", T.scan],
+  ["notify: today from the UTC date", NF, "        today: yardToday(),", "        today: new Date().toISOString().slice(0, 10),", T.notify],
+  ["notify: today not passed", NF, "        today: yardToday(),", "        today: \"\",", T.notify],
 ];
 
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");

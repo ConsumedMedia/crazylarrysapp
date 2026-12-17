@@ -88,8 +88,12 @@ beforeEach(() => {
   };
   blocked = null;
   vi.stubGlobal("fetch", fetchMock);
+  // The yard day is 2026-12-10 unless a test says otherwise (only Date is faked).
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-10T15:00:00Z"));
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   for (const k of ENV) {
     if (saved[k] === undefined) delete process.env[k];
@@ -126,6 +130,35 @@ describe("notifyBookingMoved", () => {
       ]),
     );
     expect(inserted).toHaveLength(2);
+  });
+
+  it("a move onto the yard's today says (today) next to the new delivery date, nowhere else", async () => {
+    vi.setSystemTime(new Date("2026-12-17T15:00:00Z")); // 10 AM in the yard
+    const { notifyBookingMoved } = await import("./notify");
+    await notifyBookingMoved(MOVE);
+    const email = emailBody();
+    expect(email.subject).toBe("Your dumpster delivery has moved — Thu, Dec 17 (today)");
+    expect(email.text).toContain("New delivery: Thu, Dec 17 (today)");
+    expect(email.text).toContain("New pickup:   Thu, Dec 24\n");
+    expect(email.text).toContain("Previously: delivery Mon, Dec 14, pickup Mon, Dec 21.");
+    expect(email.html).toContain("Thu, Dec 17 (today)");
+    expect(JSON.stringify(smsBody())).toContain("New delivery Thu, Dec 17 (today), pickup Thu, Dec 24 (was Mon, Dec 14 and Mon, Dec 21)");
+    // subject, text, HTML and SMS: once each
+    expect(JSON.stringify(bodies()).match(/\(today\)/g)).toHaveLength(4);
+  });
+
+  it("(today) follows the yard's day, not UTC: 9 PM on Dec 17 in the yard is Dec 18 in UTC", async () => {
+    vi.setSystemTime(new Date("2026-12-18T02:00:00Z"));
+    const { notifyBookingMoved } = await import("./notify");
+    await notifyBookingMoved(MOVE);
+    expect(emailBody().subject).toBe("Your dumpster delivery has moved — Thu, Dec 17 (today)");
+  });
+
+  it("the evening before in the yard (already Dec 17 in UTC): no (today)", async () => {
+    vi.setSystemTime(new Date("2026-12-17T04:30:00Z")); // 11:30 PM Dec 16 in the yard
+    const { notifyBookingMoved } = await import("./notify");
+    await notifyBookingMoved(MOVE);
+    expect(JSON.stringify(bodies())).not.toContain("(today)");
   });
 
   it("says nothing about price or payment", async () => {
