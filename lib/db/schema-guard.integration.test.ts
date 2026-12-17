@@ -512,6 +512,29 @@ describe.skipIf(!RUN)("schema security guard (anon-key exposure invariants)", ()
     ]);
   });
 
+  it("booking moves to today (once 20261217000000 is applied): exact ACLs (authenticated only on the two staff functions, nothing on the helper), the yard's today and never the UTC day, today allowed for moves only", async () => {
+    const fns = await q<{ fn: string; acl: string | null; definer: boolean; config: string | null; same_day: boolean; yard: boolean; utc: boolean }>(
+      `select p.oid::regprocedure::text as fn, p.proacl::text as acl, p.prosecdef as definer, p.proconfig::text as config,
+              (p.prosrc like '%must be today or later%' or p.prosrc like '%(a.day < v_today) as is_past%') as same_day,
+              p.prosrc like '%public.yard_today()%' as yard,
+              p.prosrc ~* 'current_date|now\\(\\)::date|localtimestamp' as utc
+       from pg_proc p
+       where p.pronamespace = 'public'::regnamespace
+         and p.proname in ('staff_move_booking', 'booking_move_availability', '_size_availability_excluding', 'size_availability')
+       order by 1`,
+    );
+    // Before migration 20261217000000 is applied there is nothing to check.
+    if (!fns.some((f) => f.fn.startsWith("staff_move_booking(") && f.same_day)) return;
+    const staffFn = { acl: "{postgres=X/postgres,authenticated=X/postgres}", definer: true, config: "{search_path=public}", same_day: true, yard: true, utc: false };
+    expect(fns).toEqual([
+      // The helper and the public calendar keep "today is past": the online and phone floor.
+      { fn: "_size_availability_excluding(dumpster_size,date,date,integer,uuid)", acl: "{postgres=X/postgres}", definer: false, config: "{search_path=public}", same_day: false, yard: true, utc: false },
+      { fn: "booking_move_availability(uuid,date,date)", ...staffFn },
+      { fn: "size_availability(dumpster_size,date,date,integer)", acl: expect.any(String), definer: true, config: "{search_path=public}", same_day: false, yard: true, utc: false },
+      { fn: "staff_move_booking(uuid,date,date,text,boolean,uuid,uuid,text)", ...staffFn },
+    ]);
+  });
+
   it("call transcript retention (once it exists): staff read both tables through RLS, owners update one column, history written by trigger only; the rule INVOKER for authenticated + service_role, preview for authenticated, batch purge for service_role, triggers for no API role; nothing for anon", async () => {
     const t = await q<{ t: string; rls: boolean; anon_any: boolean; a_select: boolean; a_write: boolean; s_select: boolean; s_write: boolean; policies: string }>(
       `select c.relname as t, c.relrowsecurity as rls,

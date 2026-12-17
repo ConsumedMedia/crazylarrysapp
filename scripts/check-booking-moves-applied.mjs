@@ -134,10 +134,12 @@ try {
     ok("Larry (owner) may read the move calendar: 62 days, too_far exactly after today + 180", larry.ok && larry.rows.length === 62 && larry.rows.every((r) => r.too_far === (r.day > addDays(T, 180))), larry.message);
     const near = await callAs("authenticated", LARRY, `select * from public.booking_move_availability($1::uuid, $2::date, $3::date)`, [b.id, addDays(T, -1), addDays(T, 60)]);
     const live = await q(`select * from public.size_availability($1, $2::date, $3::date, $4)`, [b.size, addDays(T, -1), addDays(T, 60), days]);
+    // 20261217000000 lets moves land on today: the move calendar then marks only days before today as past.
+    const [sd] = await q(`select count(*)::int as n from supabase_migrations.schema_migrations where version = '20261217000000'`);
     ok("move calendar = live size_availability for that size and length, minus the booking itself where it overlaps", near.ok && near.rows.length === 62 && near.rows.every((r, i) => {
       const l = live[i];
       const overlaps = !(b.pickup_date < r.day || addDays(r.day, days) < b.delivery_date);
-      return r.day === l.day && r.total === l.total && r.blocked === l.blocked && r.is_past === l.is_past && r.committed === l.committed - (overlaps ? 1 : 0);
+      return r.day === l.day && r.total === l.total && r.blocked === l.blocked && r.is_past === (sd.n === 1 ? r.day < T : l.is_past) && r.committed === l.committed - (overlaps ? 1 : 0);
     }), near.message);
     const marcus = await callAs("authenticated", MARCUS, `select * from public.booking_move_availability($1::uuid, $2::date, $3::date)`, [b.id, from, to]);
     ok("Marcus (driver): move calendar refused (42501)", !marcus.ok && marcus.code === "42501", marcus.code ?? "allowed");
