@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { listPendingChangeRequests } from "@/lib/bookings/change-requests";
 import { ResolveRequestForm } from "./_components/ResolveRequestForm";
-import { formatYardDate } from "@/lib/time/yard";
+import { formatYardDate, yardToday } from "@/lib/time/yard";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +17,7 @@ function fmt(d: string | null) {
 
 export default async function RequestsPage() {
   const requests = await listPendingChangeRequests();
+  const today = yardToday();
 
   return (
     <div className="flex flex-col gap-4 p-4 md:p-7">
@@ -68,6 +69,7 @@ export default async function RequestsPage() {
                     currentDeliveryDate: r.booking_delivery_date,
                     currentPickupDate: r.booking_pickup_date,
                     requestedDeliveryDate: r.requested_delivery_date,
+                    today,
                   }}
                 />
               </div>

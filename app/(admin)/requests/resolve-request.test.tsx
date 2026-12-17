@@ -29,7 +29,7 @@ import { approveAndMoveAction } from "@/app/(admin)/bookings/[id]/move-actions";
 
 const REQ = "00000000-0000-0000-0000-0000000000c3";
 const BK = "00000000-0000-0000-0000-0000000000b2";
-const MOVE: RequestMoveContext = { currentDeliveryDate: "2026-12-14", currentPickupDate: "2026-12-19", requestedDeliveryDate: "2026-12-17" };
+const MOVE: RequestMoveContext = { currentDeliveryDate: "2026-12-14", currentPickupDate: "2026-12-19", requestedDeliveryDate: "2026-12-17", today: "2026-12-10" };
 const form = (move?: RequestMoveContext) => mount(() => createElement(ResolveRequestForm, { id: REQ, bookingId: BK, move }));
 type M = ReturnType<typeof form>;
 const setNote = (m: M, v: string) => {
@@ -139,6 +139,50 @@ describe("a request with a new delivery date", () => {
     expect(t).toContain("Customer message · Email sent");
   });
 
+  it("a request for today (the yard's day): Approve and move to today, with the same-day warning, posting today's date", () => {
+    const m = form({ ...MOVE, requestedDeliveryDate: "2026-12-10" });
+    expect(m.hasButton("Approve and move to Thu, Dec 10 (today)")).toBe(true);
+    m.click("Approve and move to");
+    const t = m.text();
+    expect(t).toContain("Delivery: Mon, Dec 14 → Thu, Dec 10 (today)");
+    expect(m.hosts().find((h) => h.props["data-testid"] === "move-same-day")?.text).toBe(
+      "Delivery is TODAY. The job will be Unassigned: assign a driver in Dispatch now.",
+    );
+    expect(m.formData().get("newDeliveryDate")).toBe("2026-12-10");
+  });
+
+  it("a request for a day that has passed: no Approve and move, and why", () => {
+    const m = form({ ...MOVE, requestedDeliveryDate: "2026-12-09" });
+    expect(m.hasButton("Approve and move")).toBe(false);
+    expect(m.hasButton("Approve only")).toBe(true);
+    expect(m.text()).toContain("Can't move this booking now: the customer asked for Wed, Dec 9, which has already passed.");
+  });
+
+  it("after a same-day approve and move: (today) and the assign-a-driver line", () => {
+    formStateFor.set(approveAndMoveAction, {
+      ok: true,
+      result: {
+        moveId: "m1",
+        bookingId: BK,
+        replayed: false,
+        oldDeliveryDate: "2026-12-14",
+        oldPickupDate: "2026-12-19",
+        newDeliveryDate: "2026-12-10",
+        newPickupDate: "2026-12-15",
+        rentalDays: 5,
+        notifyCustomer: true,
+        changeRequestId: REQ,
+        clearedDriverId: null,
+        releasedDumpsterId: null,
+        livePayLink: false,
+      },
+      notice: null,
+    });
+    const t = form({ ...MOVE, requestedDeliveryDate: "2026-12-10" }).text();
+    expect(t).toContain("Moved. Delivery Mon, Dec 14 → Thu, Dec 10 (today), pickup");
+    expect(t).toContain("Delivery is TODAY and the job is Unassigned: assign a driver in Dispatch now.");
+  });
+
   it("a refusal shows in the review", () => {
     formStateFor.set(approveAndMoveAction, { ok: false, error: "That request was already resolved." });
     const m = form(MOVE);
@@ -165,7 +209,7 @@ describe("a pickup-only request, or no move context", () => {
 });
 
 describe("/requests list", () => {
-  it("each request gets the booking's current dates and the asked-for date", async () => {
+  it("each request gets the booking's current dates, the asked-for date and the yard's today", async () => {
     vi.doMock("@/lib/bookings/change-requests", () => ({
       listPendingChangeRequests: async () => [
         {
@@ -189,9 +233,10 @@ describe("/requests list", () => {
     vi.doMock("./_components/ResolveRequestForm", () => ({
       ResolveRequestForm: (p: { move?: RequestMoveContext }) => (seen.push(p), null),
     }));
+    vi.doMock("@/lib/time/yard", async (orig) => ({ ...(await orig<object>()), yardToday: () => "2026-12-10" }));
     vi.resetModules();
     const { default: Page } = await import("./page");
     renderToStaticMarkup(await Page());
-    expect(seen.map((p) => p.move)).toEqual([{ currentDeliveryDate: "2026-12-14", currentPickupDate: "2026-12-19", requestedDeliveryDate: "2026-12-17" }]);
+    expect(seen.map((p) => p.move)).toEqual([{ currentDeliveryDate: "2026-12-14", currentPickupDate: "2026-12-19", requestedDeliveryDate: "2026-12-17", today: "2026-12-10" }]);
   });
 });

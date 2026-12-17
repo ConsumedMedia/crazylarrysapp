@@ -73,6 +73,7 @@ export default async function BookingDetailPage({
   );
   const showMove = booking.status === "confirmed" || moves.length > 0;
   const moveContext = {
+    today,
     livePayLink: !!payLink.active,
     invoiceId: invoice?.quickbooks_invoice_id ?? null,
     blockedReason: canMove.movable ? null : canMove.reason,

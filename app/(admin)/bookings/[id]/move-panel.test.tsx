@@ -40,7 +40,8 @@ const day = (date: string, over: Partial<MoveCalendarDay> = {}): MoveCalendarDay
   total: 6,
   committed: 0,
   available: 6,
-  state: date <= "2026-12-10" ? "past" : "open",
+  // As booking_move_availability now says: only days before today are past.
+  state: date < "2026-12-10" ? "past" : "open",
   tooFar: false,
   ...over,
 });
@@ -128,21 +129,42 @@ describe("Move panel: picking a date", () => {
     expect(asked).toEqual([[ID, "2026-12-27", "2027-02-06"]]);
   });
 
-  it("a delivery today or earlier opens on tomorrow's month", async () => {
+  it("a delivery today or earlier opens on this month, even on the last day of the month (today stays in view)", async () => {
     await open({ deliveryDate: "2026-11-30", pickupDate: "2026-12-07" });
+    expect(asked).toEqual([[ID, "2026-11-29", "2027-01-09"]]);
+    asked.length = 0;
+    await open({ today: "2026-12-31", deliveryDate: "2026-12-20", pickupDate: "2026-12-27" });
     expect(asked).toEqual([[ID, "2026-11-29", "2027-01-09"]]);
   });
 
-  it("only open or limited days after today, not the current date, not too far, can be picked", async () => {
+  it("only open or limited days from today on, not the current date, not too far, can be picked", async () => {
     calendar = (f, t) => range(f, t).map((d) => (d.date === "2026-12-30" ? { ...d, tooFar: true } : d));
     const m = await open();
-    for (const d of ["2026-12-09", "2026-12-10", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-30"]) {
+    for (const d of ["2026-12-08", "2026-12-09", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-30"]) {
       expect(dayHost(m, d).type, d).toBe("div");
     }
-    for (const d of ["2026-12-11", "2026-12-17", "2026-12-22"]) expect(dayHost(m, d).type, d).toBe("button");
+    for (const d of ["2026-12-10", "2026-12-11", "2026-12-17", "2026-12-22"]) expect(dayHost(m, d).type, d).toBe("button");
+    expect(dayHost(m, "2026-12-10").text).toContain("Today · Open");
     expect(dayHost(m, "2026-12-14").text).toContain("Now");
     expect(dayHost(m, "2026-12-22").text).toContain("1 left");
     expect(dayHost(m, "2026-12-30").text).toContain("Too far");
+  });
+
+  it("today is offered only when the database says it is open: closed or booked out today can't be picked", async () => {
+    calendar = (f, t) => range(f, t).map((d) => (d.date === "2026-12-10" ? { ...d, state: "bookedout", available: 0 } : d));
+    const m = await open();
+    expect(dayHost(m, "2026-12-10").type).toBe("div");
+    expect(dayHost(m, "2026-12-10").text).toContain("Today · Booked out");
+    calendar = (f, t) => range(f, t).map((d) => (d.date === "2026-12-10" ? { ...d, state: "closed", available: 0 } : d));
+    expect(dayHost(await open(), "2026-12-10").type).toBe("div");
+    calendar = (f, t) => range(f, t).map((d) => (d.date === "2026-12-10" ? { ...d, state: "past", available: 0 } : d));
+    expect(dayHost(await open(), "2026-12-10").type).toBe("div");
+  });
+
+  it("picking today says (today)", async () => {
+    const m = await open();
+    pick(m, "2026-12-10");
+    expect(m.text()).toContain("New delivery Thu, Dec 10 (today), pickup Thu, Dec 17");
   });
 
   it("picking shows the new delivery and the pickup that keeps the rental length", async () => {
@@ -201,6 +223,29 @@ describe("Move panel: review step", () => {
     expect(t).toContain("Reason (staff only): Customer asked");
     expect(m.hosts().some((h) => h.props["data-testid"] === "move-warning")).toBe(false);
     expect(t).not.toMatch(/driver|Unit /i);
+  });
+
+  it("a same-day move: (today) on the delivery line and, first, the assign-a-driver warning", async () => {
+    const m = await open({ hasDriver: true, driverName: "Marcus Test", livePayLink: true });
+    pick(m, "2026-12-10");
+    setReason(m, "Customer is ready now");
+    m.click("Review move");
+    const t = m.text();
+    expect(t).toContain("Delivery: Mon, Dec 14 → Thu, Dec 10 (today)");
+    const same = m.hosts().find((h) => h.props["data-testid"] === "move-same-day");
+    expect(same?.text).toBe("Delivery is TODAY. The job will be Unassigned: assign a driver in Dispatch now.");
+    expect(t.indexOf("Delivery is TODAY")).toBeLessThan(t.indexOf("A pay link is live"));
+    expect(t).toContain("Marcus Test will be removed from the delivery job.");
+    expect(m.formData().get("newDeliveryDate")).toBe("2026-12-10");
+  });
+
+  it("a move to tomorrow: no same-day warning", async () => {
+    const m = await open();
+    pick(m, "2026-12-11");
+    setReason(m, "x");
+    m.click("Review move");
+    expect(m.hosts().some((h) => h.props["data-testid"] === "move-same-day")).toBe(false);
+    expect(m.text()).not.toContain("(today)");
   });
 
   it("names the driver who will be removed and the unit released", async () => {
@@ -285,6 +330,13 @@ describe("Move panel: result and history", () => {
     expect(t).toContain("A pay link is live");
     expect(t).toContain("Customer message · Email sent — to the test address (CL_NOTIFICATIONS_TEST_EMAIL)");
     expect(t).toContain("Customer message · Text not sent: the customer hasn't agreed to texts");
+  });
+
+  it("after a same-day move: (today) and the assign-a-driver line", () => {
+    formStateFor.set(moveBookingAction, { ok: true, result: { ...RESULT, newDeliveryDate: "2026-12-10", newPickupDate: "2026-12-17" }, notice: null });
+    const t = mount(() => createElement(MoveBookingPanel, { ...PROPS, deliveryDate: "2026-12-10", pickupDate: "2026-12-17" })).text();
+    expect(t).toContain("Moved. Delivery Mon, Dec 14 → Thu, Dec 10 (today), pickup");
+    expect(t).toContain("Delivery is TODAY and the job is Unassigned: assign a driver in Dispatch now.");
   });
 
   it("notify off, and a message that could not go out, say so", () => {

@@ -26,7 +26,8 @@ const T = {
 
 const MUTATIONS = [
   // panel: calendar
-  ["calendar opens on today's month", PN, "parseYmd(deliveryDate > today ? deliveryDate : addDays(today, 1))", "parseYmd(addDays(today, 1))", T.panel],
+  ["calendar for a delivery due today or earlier opens on tomorrow's month (hides today on the 31st)", PN, "parseYmd(deliveryDate > today ? deliveryDate : today)", "new Date(parseYmd(deliveryDate > today ? deliveryDate : today).getTime() + (deliveryDate > today ? 0 : 86_400_000))", T.panel],
+  ["calendar always opens on today's month", PN, "parseYmd(deliveryDate > today ? deliveryDate : today)", "parseYmd(today)", T.panel],
   ["closed days pickable", PN, "(day.state === \"open\" || day.state === \"limited\") && !day.tooFar", "day.state !== \"past\" && !day.tooFar", T.panel],
   ["too-far days pickable", PN, "(day.state === \"open\" || day.state === \"limited\") && !day.tooFar", "(day.state === \"open\" || day.state === \"limited\")", T.panel],
   ["current date pickable", PN, "&& newDateProblem(cell.date, deliveryDate, today) === null;", ";", T.panel],
@@ -58,7 +59,7 @@ const MUTATIONS = [
   ["outcome: notify-off line missing", OC, "  if (!result.notifyCustomer) return [\"Customer not notified: Notify the customer was off.\"];\n", "", T.outcome],
   ["outcome: channel lines missing", OC, "return notice.outcomes.map((o) => `Customer message · ${outcomeLine(o)}`);", "return [];", T.outcome],
   ["outcome: changed booking reported as sent", OC, "if (notice.reason === \"booking_changed\") return [\"Customer message not sent: the booking's dates changed again before it went out. Tell the customer yourself.\"];", "if (notice.reason === \"booking_changed\") return [];", T.outcome],
-  ["outcome: driver name dropped", OC, "moveResultLines(result, { driverName, unitNumber })", "moveResultLines(result, {})", T.panel],
+  ["outcome: driver name dropped", OC, "moveResultLines(result, { driverName, unitNumber }, today)", "moveResultLines(result, {}, today)", T.panel],
   // page wiring
   ["page: UTC today", PG, "  const today = yardToday();\n", "  const today = new Date().toISOString().slice(0, 10);\n", T.page],
   ["page: panel only when moves exist", PG, "const showMove = booking.status === \"confirmed\" || moves.length > 0;", "const showMove = moves.length > 0;", T.page],
@@ -84,6 +85,20 @@ const MUTATIONS = [
   ["request: blocked reason hidden", RF, "Can&apos;t move this booking now: {blocked}", "Can&apos;t move this booking now.", T.request],
   ["request: result not shown", RF, "  if (moveState.ok && moveState.result) {", "  if (false) {", T.request],
   ["requests list: no move context", RP, "                  move={{\n                    currentDeliveryDate: r.booking_delivery_date,", "                  move={undefined && {\n                    currentDeliveryDate: r.booking_delivery_date,", T.request],
+  // same-day moves (20261217000000)
+  ["outcome: today not passed on", OC, "moveResultLines(result, { driverName, unitNumber }, today)", "moveResultLines(result, { driverName, unitNumber })", T.outcome],
+  ["same-day warning shown like any other warning", OC, "w === SAME_DAY_MOVE_MESSAGE ? (", "false ? (", T.outcome],
+  ["panel: review not told today", PN, "              today={p.today}\n              hasDriver", "              today=\"\"\n              hasDriver", T.panel],
+  ["panel: outcome not told today", PN, " unitNumber={p.unitNumber} today={p.today} />", " unitNumber={p.unitNumber} />", T.panel],
+  ["panel: picked line without (today)", PN, "New delivery {moveDateLabel(picked, today)}", "New delivery {moveDate(picked)}", T.panel],
+  ["panel: today's cell not labelled", PN, "isToday && cell.inMonth && !isPicked", "false && cell.inMonth && !isPicked", T.panel],
+  ["request: a passed date still offered", RF, "const passed = canOfferMove && move!.requestedDeliveryDate! < move!.today;", "const passed = false;", T.request],
+  ["request: today refused as passed", RF, "const passed = canOfferMove && move!.requestedDeliveryDate! < move!.today;", "const passed = canOfferMove && move!.requestedDeliveryDate! <= move!.today;", T.request],
+  ["request: review not told today", RF, "          today={move!.today}\n", "          today=\"\"\n", T.request],
+  ["request: outcome not told today", RF, " today={move?.today} />", " />", T.request],
+  ["request: button without (today)", RF, "Approve and move to {moveDateLabel(move!.requestedDeliveryDate!, move!.today)}", "Approve and move to {moveDate(move!.requestedDeliveryDate!)}", T.request],
+  ["/requests: today not passed", RP, "                    today,\n", "", T.request],
+  ["booking page: today not in the request context", PG, "  const moveContext = {\n    today,\n", "  const moveContext = {\n", T.page],
 ];
 
 const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");

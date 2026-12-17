@@ -128,7 +128,7 @@ describe("moveBooking", () => {
     ["unavailable", "No units of this size are free for the whole rental from that day. Pick another date."],
     ["blocked", "That day is closed for deliveries of this size. Pick another date."],
     ["too_far", "The new delivery date can be at most 180 days from today."],
-    ["past_date", "The new delivery date must be tomorrow or later."],
+    ["past_date", "The new delivery date must be today or later."],
     ["delivered", "This booking has already been delivered."],
     ["request_resolved", "That request was already resolved."],
   ])("refusal %s reaches staff as a readable message", async (hint, message) => {

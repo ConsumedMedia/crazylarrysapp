@@ -20,6 +20,11 @@ export const DELIVERED_MESSAGE = "This booking has already been delivered.";
 /** The reason recorded for an approved change request (staff-only, never sent). */
 export const CHANGE_REQUEST_REASON = "Customer asked for this date (change request approved).";
 export const JOBS_UNEXPECTED_MESSAGE = "This booking's delivery job needs a look in Dispatch before it can be moved.";
+export const PAST_DATE_MESSAGE = "The new delivery date must be today or later.";
+/** The review step's warning for a move onto the yard's today. */
+export const SAME_DAY_MOVE_MESSAGE = "Delivery is TODAY. The job will be Unassigned: assign a driver in Dispatch now.";
+/** The staff result line after a move onto the yard's today. */
+export const SAME_DAY_MOVED_MESSAGE = "Delivery is TODAY and the job is Unassigned: assign a driver in Dispatch now.";
 
 /** What staff_move_booking returns (camel-cased). */
 export interface MoveResult {
@@ -109,11 +114,11 @@ export function movability(b: MovableInput, today: string): Movability {
   return { movable: true };
 }
 
-/** A problem with the picked date, or null. Tomorrow .. today + 180; not the current date. */
+/** A problem with the picked date, or null. Today (the yard's day) .. today + 180; not the current date. */
 export function newDateProblem(newDeliveryDate: string, currentDeliveryDate: string, today: string): string | null {
   if (!isYmd(newDeliveryDate)) return "Pick a new delivery date.";
   if (newDeliveryDate === currentDeliveryDate) return "That is already the delivery date.";
-  if (newDeliveryDate <= today) return "The new delivery date must be tomorrow or later.";
+  if (newDeliveryDate < today) return PAST_DATE_MESSAGE;
   if (newDeliveryDate > addDays(today, MOVE_MAX_DAYS_AHEAD)) return `The new delivery date can be at most ${MOVE_MAX_DAYS_AHEAD} days from today.`;
   return null;
 }
@@ -131,13 +136,27 @@ export function moveDate(ymd: string): string {
   return new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-/** The staff result lines about the booking itself (the customer lines come from the notice). */
-export function moveResultLines(r: MoveResult, names: { driverName?: string | null; unitNumber?: string | null } = {}): string[] {
+/** "Thu, Dec 17 (today)" when the date is the yard's today, else "Thu, Dec 17". */
+export function moveDateLabel(ymd: string, today: string | null | undefined): string {
+  return ymd === today ? `${moveDate(ymd)} (today)` : moveDate(ymd);
+}
+
+/**
+ * The staff result lines about the booking itself (the customer lines come
+ * from the notice). Pass the yard's today to flag a move onto today.
+ */
+export function moveResultLines(
+  r: MoveResult,
+  names: { driverName?: string | null; unitNumber?: string | null } = {},
+  today?: string | null,
+): string[] {
   const lines = [
     r.replayed
-      ? `Already moved: this was a repeat of the same request. Delivery ${moveDate(r.newDeliveryDate)}, pickup ${moveDate(r.newPickupDate)}.`
-      : `Moved. Delivery ${moveDate(r.oldDeliveryDate)} → ${moveDate(r.newDeliveryDate)}, pickup ${moveDate(r.oldPickupDate)} → ${moveDate(r.newPickupDate)} (${r.rentalDays}-day rental kept).`,
+      ? `Already moved: this was a repeat of the same request. Delivery ${moveDateLabel(r.newDeliveryDate, today)}, pickup ${moveDate(r.newPickupDate)}.`
+      : `Moved. Delivery ${moveDate(r.oldDeliveryDate)} → ${moveDateLabel(r.newDeliveryDate, today)}, pickup ${moveDate(r.oldPickupDate)} → ${moveDate(r.newPickupDate)} (${r.rentalDays}-day rental kept).`,
   ];
+  // A same-day job has no driver; nobody goes out unless staff assign one now.
+  if (today && r.newDeliveryDate === today) lines.push(SAME_DAY_MOVED_MESSAGE);
   if (!r.replayed && r.clearedDriverId) lines.push(`${names.driverName ?? "The driver"} was removed from the delivery job. It is Unassigned in Dispatch.`);
   if (!r.replayed && r.releasedDumpsterId) lines.push(`Unit ${names.unitNumber ?? ""}`.trimEnd() + " was released back to the yard.");
   if (!r.replayed && r.changeRequestId) lines.push("The customer's change request was approved.");
@@ -149,6 +168,8 @@ export interface MoveReviewInput {
   deliveryDate: string;
   pickupDate: string;
   newDeliveryDate: string;
+  /** The yard's today: a move onto it gets the same-day warning. */
+  today: string;
   /** The delivery job has a driver (only possible here when delivery is after today). */
   hasDriver: boolean;
   driverName: string | null;
@@ -164,7 +185,7 @@ export interface MoveReviewInput {
 export function moveReview(i: MoveReviewInput): { changes: string[]; warnings: string[] } {
   const newPickup = movedPickup(i.deliveryDate, i.pickupDate, i.newDeliveryDate);
   const changes = [
-    `Delivery: ${moveDate(i.deliveryDate)} → ${moveDate(i.newDeliveryDate)}`,
+    `Delivery: ${moveDate(i.deliveryDate)} → ${moveDateLabel(i.newDeliveryDate, i.today)}`,
     `Pickup: ${moveDate(i.pickupDate)} → ${moveDate(newPickup)} (${rentalDaysOf(i.deliveryDate, i.pickupDate)}-day rental kept)`,
   ];
   if (i.hasDriver) changes.push(`${i.driverName ?? "The assigned driver"} will be removed from the delivery job. It goes back to Unassigned in Dispatch.`);
@@ -176,6 +197,8 @@ export function moveReview(i: MoveReviewInput): { changes: string[]; warnings: s
   );
   changes.push("Price and payment don't change.");
   const warnings: string[] = [];
+  // First, so it is the first warning staff read before Confirm.
+  if (i.newDeliveryDate === i.today) warnings.push(SAME_DAY_MOVE_MESSAGE);
   if (i.livePayLink) {
     warnings.push(
       "A pay link is live. It stays live, and the pay page and its reminders will show the new dates, but the texts and emails already sent show the old delivery date.",

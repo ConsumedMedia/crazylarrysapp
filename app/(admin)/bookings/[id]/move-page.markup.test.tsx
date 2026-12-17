@@ -212,6 +212,8 @@ describe("change requests on the booking page", () => {
           currentDeliveryDate: "2026-12-14",
           currentPickupDate: "2026-12-21",
           requestedDeliveryDate: "2026-12-17",
+          // the yard's today (11:30 PM Eastern, already Dec 11 in UTC)
+          today: "2026-12-10",
           livePayLink: true,
           invoiceId: "1042",
           blockedReason: null,

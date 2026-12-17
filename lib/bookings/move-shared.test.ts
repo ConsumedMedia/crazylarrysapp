@@ -10,7 +10,11 @@ import {
   NOT_CONFIRMED_MESSAGE,
   movability,
   moveDate,
+  moveDateLabel,
   movedPickup,
+  PAST_DATE_MESSAGE,
+  SAME_DAY_MOVE_MESSAGE,
+  SAME_DAY_MOVED_MESSAGE,
   moveResultLines,
   newDateProblem,
   parseMoveResult,
@@ -71,14 +75,20 @@ describe("movability", () => {
 });
 
 describe("newDateProblem", () => {
-  it("tomorrow through today + 180 are fine", () => {
+  it("today (the yard's day) through today + 180 are fine", () => {
+    expect(newDateProblem(TODAY, "2026-12-14", TODAY)).toBeNull();
     expect(newDateProblem("2026-12-11", "2026-12-14", TODAY)).toBeNull();
     expect(newDateProblem("2027-06-08", "2026-12-14", TODAY)).toBeNull();
   });
-  it("today, the past and day 181 are refused", () => {
-    expect(newDateProblem(TODAY, "2026-12-14", TODAY)).toBe("The new delivery date must be tomorrow or later.");
-    expect(newDateProblem("2026-12-01", "2026-12-14", TODAY)).toBe("The new delivery date must be tomorrow or later.");
+  it("yesterday, the past and day 181 are refused", () => {
+    expect(PAST_DATE_MESSAGE).toBe("The new delivery date must be today or later.");
+    expect(newDateProblem("2026-12-09", "2026-12-14", TODAY)).toBe(PAST_DATE_MESSAGE);
+    expect(newDateProblem("2026-12-01", "2026-12-14", TODAY)).toBe(PAST_DATE_MESSAGE);
     expect(newDateProblem("2027-06-09", "2026-12-14", TODAY)).toBe("The new delivery date can be at most 180 days from today.");
+  });
+  it("a booking already due earlier can move to today; one due today can't 'move' to today", () => {
+    expect(newDateProblem(TODAY, "2026-12-08", TODAY)).toBeNull();
+    expect(newDateProblem(TODAY, TODAY, TODAY)).toBe("That is already the delivery date.");
   });
   it("the same date, or no date", () => {
     expect(newDateProblem("2026-12-14", "2026-12-14", TODAY)).toBe("That is already the delivery date.");
@@ -182,6 +192,27 @@ describe("result lines", () => {
   it("dates never shift by time zone", () => {
     expect(moveDate("2027-01-01")).toBe("Fri, Jan 1");
   });
+  it("a move onto today says so and tells staff to assign a driver now", () => {
+    expect(SAME_DAY_MOVED_MESSAGE).toBe("Delivery is TODAY and the job is Unassigned: assign a driver in Dispatch now.");
+    expect(moveResultLines({ ...R, clearedDriverId: "d1" }, { driverName: "Marcus" }, "2026-12-17")).toEqual([
+      "Moved. Delivery Mon, Dec 14 → Thu, Dec 17 (today), pickup Mon, Dec 21 → Thu, Dec 24 (7-day rental kept).",
+      SAME_DAY_MOVED_MESSAGE,
+      "Marcus was removed from the delivery job. It is Unassigned in Dispatch.",
+    ]);
+    expect(moveResultLines({ ...R, replayed: true }, {}, "2026-12-17")).toEqual([
+      "Already moved: this was a repeat of the same request. Delivery Thu, Dec 17 (today), pickup Thu, Dec 24.",
+      SAME_DAY_MOVED_MESSAGE,
+    ]);
+  });
+  it("a move onto another day, or no today given, has no same-day line", () => {
+    expect(moveResultLines(R, {}, "2026-12-16")).toEqual(["Moved. Delivery Mon, Dec 14 → Thu, Dec 17, pickup Mon, Dec 21 → Thu, Dec 24 (7-day rental kept)."]);
+    expect(moveResultLines(R)).not.toContain(SAME_DAY_MOVED_MESSAGE);
+  });
+  it("moveDateLabel adds (today) only on today", () => {
+    expect(moveDateLabel("2026-12-17", "2026-12-17")).toBe("Thu, Dec 17 (today)");
+    expect(moveDateLabel("2026-12-18", "2026-12-17")).toBe("Fri, Dec 18");
+    expect(moveDateLabel("2026-12-17", null)).toBe("Thu, Dec 17");
+  });
 });
 
 describe("input shapes", () => {
@@ -199,6 +230,7 @@ describe("review step wording", () => {
     deliveryDate: "2026-12-14",
     pickupDate: "2026-12-19",
     newDeliveryDate: "2026-12-17",
+    today: "2026-12-10",
     hasDriver: false,
     driverName: null,
     unitNumber: null,
@@ -206,6 +238,22 @@ describe("review step wording", () => {
     livePayLink: false,
     invoiceId: null,
   };
+  it("a move onto today: (today) on the delivery line and the same-day warning first", () => {
+    expect(SAME_DAY_MOVE_MESSAGE).toBe("Delivery is TODAY. The job will be Unassigned: assign a driver in Dispatch now.");
+    const r = moveReview({ ...BASE, newDeliveryDate: "2026-12-10", hasDriver: true, driverName: "Marcus", livePayLink: true });
+    expect(r.changes.slice(0, 3)).toEqual([
+      "Delivery: Mon, Dec 14 → Thu, Dec 10 (today)",
+      "Pickup: Sat, Dec 19 → Tue, Dec 15 (5-day rental kept)",
+      "Marcus will be removed from the delivery job. It goes back to Unassigned in Dispatch.",
+    ]);
+    expect(r.warnings[0]).toBe(SAME_DAY_MOVE_MESSAGE);
+    expect(r.warnings).toHaveLength(2);
+  });
+  it("a move onto tomorrow: no same-day warning", () => {
+    const r = moveReview({ ...BASE, newDeliveryDate: "2026-12-11" });
+    expect(r.warnings).toEqual([]);
+    expect(r.changes[0]).toBe("Delivery: Mon, Dec 14 → Fri, Dec 11");
+  });
   it("the plain case: both dates, rental kept, customer told, price unchanged, no warnings", () => {
     expect(moveReview(BASE)).toEqual({
       changes: [

@@ -1,7 +1,7 @@
 "use client";
 
 import type { BookingMovedNotice } from "@/lib/notifications/notify";
-import { moveResultLines, moveReview, type MoveResult, type MoveReviewInput } from "@/lib/bookings/move-shared";
+import { moveResultLines, moveReview, SAME_DAY_MOVE_MESSAGE, type MoveResult, type MoveReviewInput } from "@/lib/bookings/move-shared";
 import { outcomeLine } from "./PayLinkResult";
 
 /** What happened to the customer message after a move. */
@@ -24,13 +24,16 @@ export function MoveOutcome({
   notice,
   driverName,
   unitNumber,
+  today,
 }: {
   result: MoveResult;
   notice: BookingMovedNotice | null | undefined;
   driverName?: string | null;
   unitNumber?: string | null;
+  /** The yard's today: a move onto it adds the assign-a-driver line. */
+  today?: string | null;
 }) {
-  const lines = [...moveResultLines(result, { driverName, unitNumber }), ...noticeLines(result, notice)];
+  const lines = [...moveResultLines(result, { driverName, unitNumber }, today), ...noticeLines(result, notice)];
   return (
     <div className="flex flex-col gap-1 border-2 border-line-strong bg-surface p-3" data-testid="move-result" role="status">
       <ul className="flex flex-col gap-0.5 text-[12px]">
@@ -56,11 +59,17 @@ export function MoveReviewList(props: MoveReviewInput) {
           </li>
         ))}
       </ul>
-      {warnings.map((w, i) => (
-        <p key={i} className="border-l-4 border-orange bg-orange-tint px-3 py-2 text-[12px] font-semibold text-orange-tint-ink" data-testid="move-warning">
-          {w}
-        </p>
-      ))}
+      {warnings.map((w, i) =>
+        w === SAME_DAY_MOVE_MESSAGE ? (
+          <p key={i} className="border-l-4 border-orange bg-orange-tint px-3 py-2 text-[13px] font-extrabold text-orange-tint-ink" data-testid="move-same-day">
+            {w}
+          </p>
+        ) : (
+          <p key={i} className="border-l-4 border-orange bg-orange-tint px-3 py-2 text-[12px] font-semibold text-orange-tint-ink" data-testid="move-warning">
+            {w}
+          </p>
+        ),
+      )}
     </div>
   );
 }

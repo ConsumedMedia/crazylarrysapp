@@ -15,6 +15,7 @@ import {
   isUuid,
   isYmd,
   MOVE_RESPONSE_MAX,
+  PAST_DATE_MESSAGE,
   parseMoveResult,
   type MoveResult,
 } from "./move-shared";
@@ -38,7 +39,7 @@ export const MOVE_HINT_MESSAGES: Record<string, string> = {
   jobs_unexpected: "This booking's delivery job needs a look in Dispatch before it can be moved.",
   same_date: "That is already the delivery date.",
   driver_assigned: DRIVER_ASSIGNED_MESSAGE,
-  past_date: "The new delivery date must be tomorrow or later.",
+  past_date: PAST_DATE_MESSAGE,
   too_far: "The new delivery date can be at most 180 days from today.",
   blocked: "That day is closed for deliveries of this size. Pick another date.",
   unavailable: "No units of this size are free for the whole rental from that day. Pick another date.",

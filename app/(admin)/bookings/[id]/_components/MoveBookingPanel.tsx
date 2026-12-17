@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useFormState, useFormStatus } from "react-dom";
-import { DAY_NAMES, MONTH_NAMES, monthGrid, parseYmd, addDays } from "@/lib/availability/dates";
+import { DAY_NAMES, MONTH_NAMES, monthGrid, parseYmd } from "@/lib/availability/dates";
 import { formatYardDateTime } from "@/lib/time/yard";
-import { moveDate, movedPickup, newDateProblem, reasonProblem, MOVE_REASON_MAX, type Movability } from "@/lib/bookings/move-shared";
+import { moveDate, moveDateLabel, movedPickup, newDateProblem, reasonProblem, MOVE_REASON_MAX, type Movability } from "@/lib/bookings/move-shared";
 import type { BookingMoveRow, MoveCalendarDay } from "@/lib/bookings/move";
 import { moveAvailabilityAction, moveBookingAction, type MoveState } from "../move-actions";
 import { MoveOutcome, MoveReviewList } from "../../_components/MoveOutcome";
@@ -78,7 +78,7 @@ export function MoveBookingPanel(p: MoveBookingPanelProps) {
     <section className="border-2 border-line-strong bg-surface" data-testid="move-panel">
       <div className="border-b-2 border-line-strong px-4 py-2.5 text-[11px] font-extrabold uppercase tracking-[0.16em]">Move booking</div>
       <div className="flex flex-col gap-3 p-4">
-        {shownResult && <MoveOutcome result={shownResult} notice={state.notice} driverName={p.driverName} unitNumber={p.unitNumber} />}
+        {shownResult && <MoveOutcome result={shownResult} notice={state.notice} driverName={p.driverName} unitNumber={p.unitNumber} today={p.today} />}
 
         {!p.movable.movable ? (
           <p className="text-[13px] font-semibold text-ink-2" data-testid="move-refused">
@@ -135,6 +135,7 @@ export function MoveBookingPanel(p: MoveBookingPanelProps) {
               deliveryDate={p.deliveryDate}
               pickupDate={p.pickupDate!}
               newDeliveryDate={picked!}
+              today={p.today}
               hasDriver={p.hasDriver}
               driverName={p.driverName}
               unitNumber={p.unitNumber}
@@ -183,8 +184,11 @@ export function MoveBookingPanel(p: MoveBookingPanelProps) {
 
 /**
  * One month at a time from booking_move_availability: this booking's size and
- * rental length, with the booking itself left out. Days past the 180-day
- * limit, today and earlier, and the current delivery date can't be picked.
+ * rental length, with the booking itself left out. Today can be picked when
+ * the database says it is open; days before today, days past the 180-day
+ * limit and the current delivery date can't. A booking due today or earlier
+ * opens on this month (so today is in view); a later one opens on its own
+ * delivery month.
  */
 export function MoveCalendar({
   bookingId,
@@ -202,7 +206,7 @@ export function MoveCalendar({
   onPick: (d: string) => void;
 }) {
   const [anchor, setAnchor] = useState<Date>(() => {
-    const start = parseYmd(deliveryDate > today ? deliveryDate : addDays(today, 1));
+    const start = parseYmd(deliveryDate > today ? deliveryDate : today);
     return new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 1));
   });
   const grid = useMemo(() => monthGrid(anchor), [anchor]);
@@ -256,7 +260,8 @@ export function MoveCalendar({
           const isPickup = cell.date === newPickup;
           const selectable =
             !loading && cell.inMonth && !!day && (day.state === "open" || day.state === "limited") && !day.tooFar && newDateProblem(cell.date, deliveryDate, today) === null;
-          const note = isPicked
+          const isToday = cell.date === today;
+          const dayNote = isPicked
             ? "New"
             : isPickup
               ? "Pickup"
@@ -275,6 +280,7 @@ export function MoveCalendar({
                           : day.state === "open"
                             ? "Open"
                             : "";
+          const note = isToday && cell.inMonth && !isPicked && !isPickup && !isNow ? (dayNote ? `Today · ${dayNote}` : "Today") : dayNote;
           const cls = `flex min-h-[52px] flex-col p-1 text-left ${isPicked || isPickup ? "bg-teal text-white" : isNow ? "bg-pink-tint" : selectable ? "bg-surface" : "bg-bg text-ink-3"}`;
           const body = (
             <>
@@ -295,7 +301,7 @@ export function MoveCalendar({
       </div>
       {picked && newPickup && (
         <p className="border-t-2 border-line-strong px-3 py-2 text-[12px] font-bold" data-testid="move-picked">
-          New delivery {moveDate(picked)}, pickup {moveDate(newPickup)}
+          New delivery {moveDateLabel(picked, today)}, pickup {moveDate(newPickup)}
         </p>
       )}
       {error && <p className="px-3 py-2 text-[12px] font-semibold text-orange-tint-ink">{error}</p>}

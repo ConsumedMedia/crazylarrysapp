@@ -5,7 +5,7 @@ import { useFormState, useFormStatus } from "react-dom";
 import { resolveRequestAction, type RequestActionState } from "../actions";
 import { approveAndMoveAction, type MoveState } from "@/app/(admin)/bookings/[id]/move-actions";
 import { MoveOutcome, MoveReviewList } from "@/app/(admin)/bookings/_components/MoveOutcome";
-import { moveDate } from "@/lib/bookings/move-shared";
+import { moveDate, moveDateLabel } from "@/lib/bookings/move-shared";
 
 const init: RequestActionState = { ok: false };
 const moveInit: MoveState = { ok: false };
@@ -15,6 +15,8 @@ export interface RequestMoveContext {
   currentDeliveryDate: string;
   currentPickupDate: string | null;
   requestedDeliveryDate: string | null;
+  /** The yard's today. A requested date of today can be approved and moved; an earlier one can't. */
+  today: string;
   /** Why the booking can't be moved now (booking page only; the database checks again). */
   blockedReason?: string | null;
   livePayLink?: boolean;
@@ -38,11 +40,14 @@ export function ResolveRequestForm({ id, bookingId, move }: { id: string; bookin
     return <p className="text-[12px] font-semibold text-teal-tint-ink">{state.message}</p>;
   }
   if (moveState.ok && moveState.result) {
-    return <MoveOutcome result={moveState.result} notice={moveState.notice} />;
+    return <MoveOutcome result={moveState.result} notice={moveState.notice} today={move?.today} />;
   }
 
   const canOfferMove = !!move && !!move.requestedDeliveryDate && !!move.currentPickupDate;
-  const blocked = canOfferMove ? move!.blockedReason ?? null : null;
+  const passed = canOfferMove && move!.requestedDeliveryDate! < move!.today;
+  const blocked = canOfferMove
+    ? move!.blockedReason ?? (passed ? `the customer asked for ${moveDate(move!.requestedDeliveryDate!)}, which has already passed.` : null)
+    : null;
 
   if (reviewing && canOfferMove && !blocked) {
     return (
@@ -58,6 +63,7 @@ export function ResolveRequestForm({ id, bookingId, move }: { id: string; bookin
           deliveryDate={move!.currentDeliveryDate}
           pickupDate={move!.currentPickupDate!}
           newDeliveryDate={move!.requestedDeliveryDate!}
+          today={move!.today}
           // Any driver on the delivery job is removed by the move; the
           // booking page names them, the requests list can't.
           hasDriver={false}
@@ -120,7 +126,7 @@ export function ResolveRequestForm({ id, bookingId, move }: { id: string; bookin
                   }}
                   className="bg-teal px-3 py-2 text-[12px] font-extrabold text-white hover:bg-teal-700 disabled:opacity-60"
                 >
-                  Approve and move to {moveDate(move!.requestedDeliveryDate!)}
+                  Approve and move to {moveDateLabel(move!.requestedDeliveryDate!, move!.today)}
                 </button>
               )}
               <button
